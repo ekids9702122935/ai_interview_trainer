@@ -69,9 +69,26 @@ export type InterviewLanguage =
   | 'de-DE'
   | 'bilingual-en-zh';
 
-export type InterviewType = 'technical' | 'system-design' | 'behavioral' | 'product' | 'general';
+export type InterviewType =
+  | 'hr'
+  | 'technical'
+  | 'system-design'
+  | 'behavioral'
+  | 'hiring-manager'
+  | 'product'
+  | 'executive'
+  | 'general';
 export type InterviewerStyle = 'friendly' | 'rigorous' | 'challenging';
 export type SeniorityLevel = 'intern' | 'junior' | 'mid' | 'senior' | 'staff';
+
+export interface InterviewStageConfig {
+  id: string;
+  type: InterviewType;
+  title?: string;
+  rounds: number;
+  style: InterviewerStyle;
+  voiceName?: string;
+}
 
 export interface NonNativeCoachConfig {
   enabled: boolean;
@@ -87,6 +104,8 @@ export interface InterviewConfig {
   style: InterviewerStyle;
   language: InterviewLanguage;
   maxRounds: number;
+  multiStageEnabled?: boolean;
+  stages?: InterviewStageConfig[];
   resumeText: string;
   jobDescription: string;
   nonNativeCoach?: NonNativeCoachConfig;
@@ -141,6 +160,10 @@ export interface ChatMessage {
   role: 'interviewer' | 'candidate';
   content: string;
   timestamp: number;
+  stageId?: string;
+  stageType?: InterviewType;
+  stageIndex?: number;
+  stageTotal?: number;
   hint?: string;
   languageFeedback?: LanguageFeedback;
   languageAlert?: CandidateLanguageAlert;
@@ -177,6 +200,15 @@ export interface LanguageCoachingReport {
 
 export type HireRecommendation = 'Strong Hire' | 'Hire' | 'Lean Hire' | 'No Hire';
 
+export interface StageEvaluationSummary {
+  stageName: string;
+  stageType?: InterviewType;
+  score: number;
+  verdict: string;
+  highlights: string;
+  nextFocus: string;
+}
+
 export interface EvaluationReport {
   overallScore: number;
   recommendation: HireRecommendation;
@@ -185,6 +217,7 @@ export interface EvaluationReport {
   strengths: string[];
   improvements: string[];
   questionReviews: QuestionReview[];
+  stageSummaries?: StageEvaluationSummary[];
   languageCoaching?: LanguageCoachingReport;
 }
 

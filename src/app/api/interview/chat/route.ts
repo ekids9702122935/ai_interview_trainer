@@ -24,22 +24,47 @@ export async function POST(request: Request) {
       return jsonError(parsed.error.issues[0]?.message ?? 'Invalid request payload', 400);
     }
 
-    const { providerConfig, interviewConfig, messages, currentRound } = parsed.data;
+    const {
+      providerConfig,
+      interviewConfig,
+      messages,
+      currentRound,
+      activeStageIndex = 0,
+    } = parsed.data;
     const resolved = resolveRuntimeProviderConfig(providerConfig);
 
-    const candidateCount = messages.filter((msg) => msg.role === 'candidate').length;
-    const round = currentRound ?? candidateCount + 1;
+    const stageCandidateCount = messages.filter(
+      (msg) => msg.role === 'candidate' && (msg.stageIndex ?? 0) === activeStageIndex
+    ).length;
+    const round = currentRound ?? stageCandidateCount + 1;
 
-    const systemPrompt = buildInterviewerSystemPrompt(interviewConfig, round);
+    const systemPrompt = buildInterviewerSystemPrompt(
+      interviewConfig,
+      round,
+      activeStageIndex
+    );
+
+    const hasActiveStageMessages = messages.some(
+      (msg) => (msg.stageIndex ?? 0) === activeStageIndex
+    );
+
     const llmMessages =
-      messages.length > 0
-        ? messages.map((msg) => ({ role: msg.role, content: msg.content }))
-        : [
+      messages.length === 0
+        ? [
             {
               role: 'candidate' as const,
               content: buildOpeningTrigger(interviewConfig.language),
             },
-          ];
+          ]
+        : activeStageIndex > 0 && !hasActiveStageMessages
+          ? [
+              ...messages.map((msg) => ({ role: msg.role, content: msg.content })),
+              {
+                role: 'candidate' as const,
+                content: `[Stage ${activeStageIndex + 1} handover: Please begin this interview stage now with a brief introduction as this stage's interviewer and your opening question.]`,
+              },
+            ]
+          : messages.map((msg) => ({ role: msg.role, content: msg.content }));
 
     const textStream = await streamChatCompletion({
       config: resolved,

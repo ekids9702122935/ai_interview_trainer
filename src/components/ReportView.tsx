@@ -10,6 +10,7 @@ import {
   Download,
   History,
   Languages,
+  Layers,
   Lightbulb,
   MessageSquareText,
   RotateCcw,
@@ -199,7 +200,52 @@ export function ReportView({
             <span>{copy.viewHistory}</span>
           </button>
 
-          {savedMessages.length > 0 && (
+          {report.stageSummaries && report.stageSummaries.length > 0 && (
+        <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-5 shadow-sm dark:border-indigo-900/60 dark:bg-indigo-950/20">
+          <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-indigo-950 dark:text-indigo-200">
+            <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <span>{copy.stageBreakdownHeading}</span>
+          </h2>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {report.stageSummaries.map((stage, idx) => (
+              <div
+                key={idx}
+                className="rounded-xl border border-indigo-200/80 bg-white p-4 text-xs dark:border-indigo-900/50 dark:bg-slate-900/80"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-slate-900 dark:text-white">
+                    {stage.stageName}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      {stage.score} / 100
+                    </span>
+                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
+                      {stage.verdict}
+                    </span>
+                  </div>
+                </div>
+                {stage.highlights && (
+                  <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-300">
+                    <strong className="text-slate-800 dark:text-slate-100">
+                      {copy.stageHighlightsLabel}:{' '}
+                    </strong>
+                    {stage.highlights}
+                  </p>
+                )}
+                {stage.nextFocus && (
+                  <p className="mt-1.5 leading-relaxed text-brand-700 dark:text-brand-300">
+                    <strong>{copy.stageNextFocusLabel}: </strong>
+                    {stage.nextFocus}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {savedMessages.length > 0 && (
             <a
               href="#full-transcript-replay"
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 sm:text-sm"
@@ -493,6 +539,51 @@ export function ReportView({
         )}
       </div>
 
+      {report.stageSummaries && report.stageSummaries.length > 0 && (
+        <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-5 shadow-sm dark:border-indigo-900/60 dark:bg-indigo-950/20">
+          <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-indigo-950 dark:text-indigo-200">
+            <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <span>{copy.stageBreakdownHeading}</span>
+          </h2>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {report.stageSummaries.map((stage, idx) => (
+              <div
+                key={idx}
+                className="rounded-xl border border-indigo-200/80 bg-white p-4 text-xs dark:border-indigo-900/50 dark:bg-slate-900/80"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-slate-900 dark:text-white">
+                    {stage.stageName}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      {stage.score} / 100
+                    </span>
+                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
+                      {stage.verdict}
+                    </span>
+                  </div>
+                </div>
+                {stage.highlights && (
+                  <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-300">
+                    <strong className="text-slate-800 dark:text-slate-100">
+                      {copy.stageHighlightsLabel}:{' '}
+                    </strong>
+                    {stage.highlights}
+                  </p>
+                )}
+                {stage.nextFocus && (
+                  <p className="mt-1.5 leading-relaxed text-brand-700 dark:text-brand-300">
+                    <strong>{copy.stageNextFocusLabel}: </strong>
+                    {stage.nextFocus}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {savedMessages.length > 0 && (
         <div
           id="full-transcript-replay"
@@ -555,10 +646,28 @@ export function ReportView({
               <div className="space-y-4">
                 {filtered.map((msg, idx) => {
                   const isInterviewer = msg.role === 'interviewer';
+                  const prevStageIndex = idx > 0 ? filtered[idx - 1]?.stageIndex : undefined;
+                  const showStageHeader =
+                    (config.multiStageEnabled || (msg.stageIndex ?? 0) > 0) &&
+                    msg.stageType &&
+                    (idx === 0 || msg.stageIndex !== prevStageIndex);
+
                   return (
-                    <div
-                      key={msg.id || idx}
-                      className={`rounded-xl border p-4 ${
+                    <div key={msg.id || idx} className="space-y-2">
+                      {showStageHeader && msg.stageType && (
+                        <div className="flex items-center gap-2 pt-2 text-[11px] font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+                          <span className="h-px flex-1 bg-indigo-200 dark:bg-indigo-900/60" />
+                          <span>
+                            {ivCopy.stageDivider(
+                              (msg.stageIndex ?? 0) + 1,
+                              messages.setup.interviewTypeOptions[msg.stageType]
+                            )}
+                          </span>
+                          <span className="h-px flex-1 bg-indigo-200 dark:bg-indigo-900/60" />
+                        </div>
+                      )}
+                      <div
+                        className={`rounded-xl border p-4 ${
                         isInterviewer
                           ? 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-800/40'
                           : 'border-indigo-200/80 bg-indigo-50/30 dark:border-indigo-900/50 dark:bg-indigo-950/20'
@@ -911,6 +1020,7 @@ export function ReportView({
                           )}
                         </div>
                       )}
+                      </div>
                     </div>
                   );
                 })}

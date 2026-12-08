@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Bookmark,
   BookmarkCheck,
   Bot,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Flag,
@@ -34,6 +36,10 @@ import {
 } from '@/lib/i18n';
 import type { Messages } from '@/lib/i18n/types';
 import { parseSseBuffer } from '@/lib/llm/sse-parser';
+import {
+  STAGE_DEFAULT_VOICES,
+  getEffectiveStages,
+} from '@/lib/interview/stages';
 import { formatDuration } from '@/lib/text-utils';
 import {
   extractCompleteSentencesFromBuffer,
@@ -195,6 +201,16 @@ export function InterviewRoom({
   const nativeLanguage =
     interviewConfig.nonNativeCoach?.nativeLanguage ?? DEFAULT_NATIVE_SUPPORT_LANGUAGE;
 
+  const effectiveStages = getEffectiveStages(interviewConfig);
+  const [activeStageIndex, setActiveStageIndex] = useState(0);
+  const safeStageIndex = Math.max(0, Math.min(effectiveStages.length - 1, activeStageIndex));
+  const activeStage = effectiveStages[safeStageIndex];
+  const activeStageIndexRef = useRef(safeStageIndex);
+
+  useEffect(() => {
+    activeStageIndexRef.current = safeStageIndex;
+  }, [safeStageIndex]);
+
   useEffect(() => {
     latestMessagesRef.current = messages;
   }, [messages]);
@@ -220,7 +236,10 @@ export function InterviewRoom({
       baseUrl: voiceSettings.geminiTtsBaseUrl,
       apiKey: voiceSettings.geminiTtsApiKey,
       model: voiceSettings.geminiTtsModel,
-      voice: voiceSettings.geminiVoice,
+      voice:
+        effectiveStages.length > 1
+          ? activeStage.voiceName || STAGE_DEFAULT_VOICES[activeStage.type]
+          : voiceSettings.geminiVoice,
       fallbackProviderApiKey: fallbackGeminiVoiceKey,
     },
     cloudSettings: {
@@ -251,17 +270,23 @@ export function InterviewRoom({
     if (!partial) return null;
 
     streamCommittedRef.current = true;
+    const curIdx = activeStageIndexRef.current;
+    const curStage = effectiveStages[curIdx] ?? effectiveStages[0];
     const aiMsg: ChatMessage = {
       id: `ai-${Date.now()}`,
       role: 'interviewer',
       content: `${partial}${copy.interruptedSuffix}`,
       timestamp: Date.now(),
+      stageId: curStage.id,
+      stageType: curStage.type,
+      stageIndex: curIdx,
+      stageTotal: effectiveStages.length,
     };
     const updated = [...latestMessagesRef.current, aiMsg];
     latestMessagesRef.current = updated;
     onMessagesChange(() => updated);
     return updated;
-  }, [copy.interruptedSuffix, onMessagesChange]);
+  }, [copy.interruptedSuffix, effectiveStages, onMessagesChange]);
 
   const handleFinalTranscript = useCallback(
     (transcript: string, meta?: SpeechTranscriptMeta) => {
@@ -314,7 +339,7 @@ export function InterviewRoom({
   );
 
   const requestNextInterviewerTurn = useCallback(
-    async (history: ChatMessage[]) => {
+    async (history: ChatMessage[], stageIndexOverride?: number) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -322,6 +347,15 @@ export function InterviewRoom({
       const runId = ++streamRunIdRef.current;
       accumulatedStreamRef.current = '';
       streamCommittedRef.current = false;
+
+      const targetStageIdx = Math.max(
+        0,
+        Math.min(
+          effectiveStages.length - 1,
+          stageIndexOverride ?? activeStageIndexRef.current
+        )
+      );
+      const targetStage = effectiveStages[targetStageIdx];
 
       setIsStreaming(true);
       setStreamingContent('');
@@ -335,8 +369,10 @@ export function InterviewRoom({
       let pendingSpeechChunk = '';
 
       try {
-        const candidateCount = history.filter((m) => m.role === 'candidate').length;
-        const currentRound = Math.min(interviewConfig.maxRounds, candidateCount + 1);
+        const stageCandidateCount = history.filter(
+          (m) => m.role === 'candidate' && (m.stageIndex ?? 0) === targetStageIdx
+        ).length;
+        const currentRound = Math.min(targetStage.rounds, stageCandidateCount + 1);
 
         const res = await fetch('/api/interview/chat', {
           method: 'POST',
@@ -346,6 +382,7 @@ export function InterviewRoom({
             interviewConfig,
             messages: history,
             currentRound,
+            activeStageIndex: targetStageIdx,
           }),
           signal: controller.signal,
         });
@@ -437,6 +474,10 @@ export function InterviewRoom({
             role: 'interviewer',
             content: finalContent,
             timestamp: Date.now(),
+            stageId: targetStage.id,
+            stageType: targetStage.type,
+            stageIndex: targetStageIdx,
+            stageTotal: effectiveStages.length,
           };
           onMessagesChange((prev) => [...prev, aiMsg]);
 
@@ -474,6 +515,7 @@ export function InterviewRoom({
       commitPartialInterviewerMessage,
       copy.chatRequestFailed,
       copy.streamError,
+      effectiveStages,
       interviewConfig,
       onMessagesChange,
       providerConfig,
@@ -507,12 +549,19 @@ export function InterviewRoom({
         analyzeCandidateInputLanguage(content, interviewConfig.language, sttMeta) ??
         undefined;
 
+      const curStageIdx = activeStageIndexRef.current;
+      const curStage = effectiveStages[curStageIdx] ?? effectiveStages[0];
+
       const msgId = `user-${Date.now()}`;
       const candidateMsg: ChatMessage = {
         id: msgId,
         role: 'candidate',
         content,
         timestamp: Date.now(),
+        stageId: curStage.id,
+        stageType: curStage.type,
+        stageIndex: curStageIdx,
+        stageTotal: effectiveStages.length,
         ...(languageAlert ? { languageAlert } : {}),
       };
 
@@ -528,10 +577,11 @@ export function InterviewRoom({
         void runLanguageCoach(msgId, lastInterviewerQuestion, content);
       }
 
-      await requestNextInterviewerTurn(nextHistory);
+      await requestNextInterviewerTurn(nextHistory, curStageIdx);
     },
     [
       commitPartialInterviewerMessage,
+      effectiveStages,
       interviewConfig.language,
       interviewConfig.nonNativeCoach,
       isEvaluating,
@@ -670,6 +720,7 @@ export function InterviewRoom({
           providerConfig,
           interviewConfig,
           messages,
+          activeStageIndex: safeStageIndex,
         }),
       });
       const data = (await res.json()) as { hint?: string; error?: string };
@@ -792,11 +843,33 @@ export function InterviewRoom({
     onVoiceSettingsChange({ ...voiceSettings, speechRate: nextRate });
   };
 
-  const interviewerTurnCount = messages.filter((m) => m.role === 'interviewer').length;
+  const handleAdvanceStage = () => {
+    if (safeStageIndex >= effectiveStages.length - 1 || isStreaming || isEvaluating) return;
+    tts.stop();
+    stt.stopListening();
+    if (isStreaming) {
+      abortRef.current?.abort();
+    }
+    const baseHistory = commitPartialInterviewerMessage() ?? latestMessagesRef.current;
+    setHintText(null);
+    setChatError(null);
+    const nextIdx = safeStageIndex + 1;
+    activeStageIndexRef.current = nextIdx;
+    setActiveStageIndex(nextIdx);
+    void requestNextInterviewerTurn(baseHistory, nextIdx);
+  };
+
+  const stageInterviewerCount = messages.filter(
+    (m) => m.role === 'interviewer' && (m.stageIndex ?? 0) === safeStageIndex
+  ).length;
+  const stageCandidateCount = messages.filter(
+    (m) => m.role === 'candidate' && (m.stageIndex ?? 0) === safeStageIndex
+  ).length;
   const activeRound = Math.max(
     1,
-    Math.min(interviewConfig.maxRounds, interviewerTurnCount || 1)
+    Math.min(activeStage.rounds, stageInterviewerCount || 1)
   );
+  const stageTargetReached = stageCandidateCount >= activeStage.rounds;
 
   const statusLabel = isStreaming
     ? copy.statusStreaming
@@ -822,8 +895,17 @@ export function InterviewRoom({
               {interviewConfig.company}
             </span>
           )}
+          {effectiveStages.length > 1 && (
+            <span className="rounded-lg bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+              {copy.stageProgress(
+                safeStageIndex + 1,
+                effectiveStages.length,
+                i18n.setup.interviewTypeOptions[activeStage.type]
+              )}
+            </span>
+          )}
           <span className="rounded-lg bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
-            {copy.roundProgress(activeRound, interviewConfig.maxRounds)}
+            {copy.roundProgress(activeRound, activeStage.rounds)}
           </span>
           <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
             {formatDuration(elapsedSeconds)}
@@ -1000,6 +1082,60 @@ export function InterviewRoom({
         </div>
       </div>
 
+      {/* Multi-Stage Loop Stepper */}
+      {effectiveStages.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/40 px-3.5 py-2 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {effectiveStages.map((stage, idx) => {
+              const isDone = idx < safeStageIndex;
+              const isCurrent = idx === safeStageIndex;
+              return (
+                <div
+                  key={stage.id}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    isCurrent
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : isDone
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'bg-white/80 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400'
+                  }`}
+                >
+                  {isDone ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : (
+                    <span className="font-bold">{idx + 1}.</span>
+                  )}
+                  <span>{i18n.setup.interviewTypeOptions[stage.type]}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          {safeStageIndex < effectiveStages.length - 1 && (
+            <div className="flex items-center gap-2">
+              {stageTargetReached && (
+                <span className="hidden text-[11px] font-medium text-emerald-700 dark:text-emerald-300 sm:inline">
+                  {copy.stageCompleteNotice}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleAdvanceStage}
+                disabled={isStreaming || isEvaluating}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  stageTargetReached
+                    ? 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700'
+                    : 'border border-indigo-300 bg-white text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300'
+                }`}
+              >
+                <span>{copy.nextStageButton.replace(/\s*→$/, '')}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Live status & Barge-In action strip */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-100/70 px-4 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300">
         <div className="flex items-center gap-2.5">
@@ -1070,9 +1206,26 @@ export function InterviewRoom({
                   .reverse()
                   .find((m) => m.role === 'interviewer')?.content ?? ''
               : '';
+          const prevStageIdx = idx > 0 ? messages[idx - 1]?.stageIndex : undefined;
+          const showStageBanner =
+            effectiveStages.length > 1 &&
+            msg.stageType &&
+            (idx === 0 || msg.stageIndex !== prevStageIdx);
 
           return (
             <div key={msg.id} className="space-y-2">
+              {showStageBanner && msg.stageType && (
+                <div className="flex items-center gap-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+                  <span className="h-px flex-1 bg-indigo-200 dark:bg-indigo-900/60" />
+                  <span>
+                    {copy.stageDivider(
+                      (msg.stageIndex ?? 0) + 1,
+                      i18n.setup.interviewTypeOptions[msg.stageType]
+                    )}
+                  </span>
+                  <span className="h-px flex-1 bg-indigo-200 dark:bg-indigo-900/60" />
+                </div>
+              )}
               <div
                 className={`flex gap-3 ${isInterviewer ? 'justify-start' : 'justify-end'}`}
               >

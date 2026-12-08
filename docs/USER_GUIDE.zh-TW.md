@@ -129,7 +129,8 @@ npm run dev
 - **`Target Role *`（目標職位名稱）**：必填，例如 `Senior Frontend Engineer` 或 `AI Product Manager`。
 - **`Target Company / Team`（目標公司／團隊背景）**：選填，協助面試官貼近實際業務情境提問。
 - **`Seniority Level`（目標職級）**：`Intern` / `Junior` / `Mid-level` / `Senior` / `Staff / Principal`。
-- **`Interview Type`（面試類型）**：技術深度深挖、系統架構設計、行為面試（STAR）、產品與商業分析、綜合能力面試。
+- **`Interview Type`（面試類型）**：**HR 初篩與文化／薪資問答**（含動機、離職原因、到職時間、期望薪資與候選人反問 HR）、技術深度深挖、系統架構設計、行為面試（STAR）、**用人主管面談**、產品與商業分析、**高階主管終面**、綜合能力面試。
+- **`Multi-Stage Loop`（多關卡連續通關）**：可切換為企業連環面試模式，一鍵套用「標準三關（HR → 技術 → 主管）」或「完整四關」，亦能自訂新增／刪除／調整關卡順序與每關輪數；進入面試室後可在上方關卡條隨時點擊 **`進入下一關`**，系統自動切換下一位面試官身分、專屬音色並在最終產出分關卡評估總結。
 - **`Interviewer Style`（面試官風格）**：溫和引導型、專業嚴謹型、壓力追問型。
 - **`Interview Language`（面試語言）**：支援 9 種語言選項：
   `English`、`繁體中文`、`简体中文`、`日本語`、`한국어`、`Español`、`Français`、`Deutsch`、`Bilingual (EN + ZH)`。

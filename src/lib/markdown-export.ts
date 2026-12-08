@@ -93,12 +93,30 @@ export function exportReportToMarkdown(
     }
   }
 
+  if (report.stageSummaries && report.stageSummaries.length > 0) {
+    lines.push(labels.stageBreakdownHeading, '');
+    report.stageSummaries.forEach((st) => {
+      lines.push(
+        `### ${st.stageName} (${st.score}/100 · ${st.verdict})`,
+        '',
+        st.highlights ? `- **${msg.stageHighlightsLabel}**: ${st.highlights}` : '',
+        st.nextFocus ? `- **${msg.stageNextFocusLabel}**: ${st.nextFocus}` : '',
+        ''
+      );
+    });
+  }
+
   const uiInterview = getMessages(locale).interview;
+  const setupTypeLabels = getMessages(locale).setup.interviewTypeOptions;
   lines.push(labels.transcriptHeading, '');
   messages.forEach((entry, idx) => {
     const speaker =
       entry.role === 'interviewer' ? labels.interviewerSpeaker : labels.candidateSpeaker;
-    lines.push(`### ${idx + 1}. **${speaker}**`, '', entry.content, '');
+    const stageTag =
+      entry.stageType && (config.multiStageEnabled || (entry.stageIndex ?? 0) > 0)
+        ? ` [${setupTypeLabels[entry.stageType]}]`
+        : '';
+    lines.push(`### ${idx + 1}. **${speaker}**${stageTag}`, '', entry.content, '');
 
     if (entry.translation?.translation) {
       lines.push(`- **${uiInterview.translationLabel}**: ${entry.translation.translation}`);

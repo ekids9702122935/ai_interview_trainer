@@ -117,6 +117,12 @@ export function HistoryPanel({
                   if (turnsCount === 0) return null;
                   return (
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {item.config.multiStageEnabled &&
+                        (item.config.stages?.length ?? 0) > 1 && (
+                          <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            {copy.multiStageBadge(item.config.stages!.length)}
+                          </span>
+                        )}
                       <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         {copy.savedTurnsBadge(turnsCount, tipsCount)}
                       </span>

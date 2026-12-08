@@ -50,10 +50,13 @@ export const jaMessages: Messages = {
     },
     interviewTypeLabel: '面接タイプ',
     interviewTypeOptions: {
+      hr: 'HRスクリーニング・カルチャー・条件面談',
       technical: '技術深掘り・プロジェクト面接',
       'system-design': 'システム設計・アーキテクチャ',
       behavioral: '行動面接 (STAR)',
+      'hiring-manager': '採用マネージャー面接（オーナーシップ・入社後計画）',
       product: 'プロダクト・ビジネス思考',
+      executive: '役員・最終バーレイザー面接',
       general: '総合面接',
     },
     styleLabel: '面接官スタイル',
@@ -74,6 +77,28 @@ export const jaMessages: Messages = {
     jdLabel: '求人票 (JD)',
     jdPlaceholder:
       '業務内容や必須要件を貼り付けると、履歴書と照合しながら質問を生成します...',
+    multiStage: {
+      heading: 'マルチステージ連続面接（HR・マネージャー含む）',
+      description:
+        '実際の企業選考フロー（HR面談 -> 技術 -> マネージャー／役員最終）を連続で再現し、段階ごとに面接官の視点と音声を切り替えます。',
+      singleMode: '単一ステージ',
+      multiMode: '連続マルチステージ',
+      presetsLabel: 'テンプレート：',
+      presets: {
+        'standard-3': '標準3段階 (HR -> 技術 -> マネージャー)',
+        'full-onsite-4': 'フルオンサイト4段階 (HR -> 技術 -> 設計 -> 役員)',
+        'hr-tech-2': '2段階 (HR + 技術深掘り)',
+        'hr-behavioral-2': '2段階 (HR + 行動面接)',
+      },
+      addStage: '+ ステージ追加',
+      stageNumber: (index) => `ステージ ${index}`,
+      roundsShort: '問',
+      totalSummary: (stages, rounds) => `全 ${stages} ステージ · 合計 ${rounds} ラウンド`,
+      moveUpAria: '上へ移動',
+      moveDownAria: '下へ移動',
+      removeAria: 'ステージを削除',
+      voiceAutoNote: 'Gemini 音声合成を使用すると、各ステージで異なる面接官ボイスが自動選択されます。',
+    },
     nonNative: {
       heading: '非ネイティブ話者向けスピーキング強化モード',
       description:
@@ -161,6 +186,10 @@ export const jaMessages: Messages = {
   },
   interview: {
     roundProgress: (current, max) => `第 ${current} / ${max} ラウンド`,
+    stageProgress: (current, total, label) => `ステージ ${current}/${total}: ${label}`,
+    nextStageButton: '次のステージへ →',
+    stageDivider: (index, label) => `ステージ ${index} 開始 · ${label}`,
+    stageCompleteNotice: 'このステージの予定ラウンドに達しました。次のステージへ進めます：',
     interviewLanguageLabel: '面接言語',
     autoSpeakOn: '自動読み上げ',
     autoSpeakOff: 'ミュート',
@@ -294,6 +323,9 @@ export const jaMessages: Messages = {
     candidateSummaryLabel: 'あなたの回答要約',
     interviewerFeedbackLabel: '面接官からのフィードバック',
     suggestedImprovementLabel: '改善の方向性',
+    stageBreakdownHeading: 'ステージ別評価サマリー',
+    stageHighlightsLabel: 'このステージのハイライト',
+    stageNextFocusLabel: '次回の対策ポイント',
     languageCoaching: {
       heading: '非ネイティブ話者 スピーキング・表現フィードバック',
       fluencyLabel: '発話の流暢さ',
@@ -334,6 +366,7 @@ export const jaMessages: Messages = {
       grammarLabel: '文法の明瞭さ',
       recurringHeading: '### 繰り返しやすい課題',
       upgradesHeading: '### 重要表現アップグレード',
+      stageBreakdownHeading: '## ステージ別評価サマリー',
       transcriptHeading: '## 面接ログ全文',
       interviewerSpeaker: '面接官',
       candidateSpeaker: '応募者',
@@ -363,6 +396,7 @@ export const jaMessages: Messages = {
     delete: '削除',
     viewReport: 'レポートを見る',
     savedTurnsBadge: (turns, tips) => `${turns}件の対話 · ${tips}件のAIガイド`,
+    multiStageBadge: (count) => `${count}段階ループ`,
   },
   interviewLanguages: {
     'en-US': 'English (英語)',

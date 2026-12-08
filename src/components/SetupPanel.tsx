@@ -2,12 +2,16 @@
 
 import { useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Briefcase,
   FileUp,
   Languages,
+  Layers,
   Loader2,
   Mic,
   Play,
+  Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -16,6 +20,15 @@ import {
   INTERVIEW_LANGUAGE_OPTIONS,
 } from '@/lib/i18n';
 import type { Messages } from '@/lib/i18n/types';
+import {
+  INTERVIEW_TYPE_ORDER,
+  MULTI_STAGE_PRESETS,
+  type MultiStagePresetId,
+  STAGE_DEFAULT_VOICES,
+  clonePresetStages,
+  createCustomStage,
+  getEffectiveStages,
+} from '@/lib/interview/stages';
 import { getSamplePresets } from '@/lib/sample-data';
 import type {
   InterviewConfig,
@@ -53,6 +66,78 @@ export function SetupPanel({
 
   const presets = getSamplePresets(uiLocale);
   const copy = messages.setup;
+  const activeStages = getEffectiveStages(config);
+  const totalStageRounds = activeStages.reduce((sum, st) => sum + st.rounds, 0);
+
+  const toggleMultiStage = (enabled: boolean) => {
+    if (!enabled) {
+      onChange({ ...config, multiStageEnabled: false });
+      return;
+    }
+    const existingStages =
+      config.stages && config.stages.length > 0
+        ? config.stages
+        : clonePresetStages('standard-3');
+    onChange({
+      ...config,
+      multiStageEnabled: true,
+      stages: existingStages,
+    });
+  };
+
+  const applyLoopPreset = (presetId: MultiStagePresetId) => {
+    onChange({
+      ...config,
+      multiStageEnabled: true,
+      stages: clonePresetStages(presetId),
+    });
+  };
+
+  const updateStage = (
+    idx: number,
+    patch: Partial<{
+      type: InterviewType;
+      rounds: number;
+      style: InterviewerStyle;
+    }>
+  ) => {
+    const next = activeStages.map((stage, i) => {
+      if (i !== idx) return stage;
+      const nextType = patch.type ?? stage.type;
+      return {
+        ...stage,
+        ...patch,
+        voiceName: STAGE_DEFAULT_VOICES[nextType],
+      };
+    });
+    onChange({ ...config, multiStageEnabled: true, stages: next });
+  };
+
+  const moveStage = (idx: number, delta: -1 | 1) => {
+    const targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= activeStages.length) return;
+    const next = [...activeStages];
+    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    onChange({ ...config, multiStageEnabled: true, stages: next });
+  };
+
+  const removeStage = (idx: number) => {
+    if (activeStages.length <= 1) return;
+    const next = activeStages.filter((_, i) => i !== idx);
+    onChange({ ...config, multiStageEnabled: true, stages: next });
+  };
+
+  const addStage = () => {
+    if (activeStages.length >= 8) return;
+    const nextType = activeStages.some((st) => st.type === 'hr')
+      ? 'hiring-manager'
+      : 'hr';
+    onChange({
+      ...config,
+      multiStageEnabled: true,
+      stages: [...activeStages, createCustomStage(nextType, activeStages.length)],
+    });
+  };
 
   const handleResumeFile = async (file: File) => {
     setUploadError(null);
@@ -287,55 +372,55 @@ export function SetupPanel({
               </select>
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                {copy.interviewTypeLabel}
-              </label>
-              <select
-                value={config.interviewType}
-                onChange={(e) =>
-                  onChange({ ...config, interviewType: e.target.value as InterviewType })
-                }
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100"
-              >
-                {(
-                  [
-                    'technical',
-                    'system-design',
-                    'behavioral',
-                    'product',
-                    'general',
-                  ] as InterviewType[]
-                ).map((type) => (
-                  <option key={type} value={type}>
-                    {copy.interviewTypeOptions[type]}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!config.multiStageEnabled && (
+              <>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    {copy.interviewTypeLabel}
+                  </label>
+                  <select
+                    value={config.interviewType}
+                    onChange={(e) =>
+                      onChange({ ...config, interviewType: e.target.value as InterviewType })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100"
+                  >
+                    {INTERVIEW_TYPE_ORDER.map((type) => (
+                      <option key={type} value={type}>
+                        {copy.interviewTypeOptions[type]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                {copy.styleLabel}
-              </label>
-              <select
-                value={config.style}
-                onChange={(e) =>
-                  onChange({ ...config, style: e.target.value as InterviewerStyle })
-                }
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100"
-              >
-                {(['friendly', 'rigorous', 'challenging'] as InterviewerStyle[]).map(
-                  (style) => (
-                    <option key={style} value={style}>
-                      {copy.styleOptions[style]}
-                    </option>
-                  )
-                )}
-              </select>
-            </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    {copy.styleLabel}
+                  </label>
+                  <select
+                    value={config.style}
+                    onChange={(e) =>
+                      onChange({ ...config, style: e.target.value as InterviewerStyle })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100"
+                  >
+                    {(['friendly', 'rigorous', 'challenging'] as InterviewerStyle[]).map(
+                      (style) => (
+                        <option key={style} value={style}>
+                          {copy.styleOptions[style]}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+              </>
+            )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div
+              className={`grid gap-3 ${
+                config.multiStageEnabled ? 'sm:col-span-2 grid-cols-1' : 'grid-cols-2'
+              }`}
+            >
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                   {copy.languageLabel}
@@ -355,25 +440,190 @@ export function SetupPanel({
                 </select>
               </div>
 
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  {copy.roundsLabel}
-                </label>
-                <select
-                  value={config.maxRounds}
-                  onChange={(e) =>
-                    onChange({ ...config, maxRounds: Number(e.target.value) })
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100"
+              {!config.multiStageEnabled && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    {copy.roundsLabel}
+                  </label>
+                  <select
+                    value={config.maxRounds}
+                    onChange={(e) =>
+                      onChange({ ...config, maxRounds: Number(e.target.value) })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100"
+                  >
+                    <option value={3}>{copy.roundOptions[3]}</option>
+                    <option value={5}>{copy.roundOptions[5]}</option>
+                    <option value={6}>{copy.roundOptions[6]}</option>
+                    <option value={8}>{copy.roundOptions[8]}</option>
+                    <option value={12}>{copy.roundOptions[12]}</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Multi-Stage Interview Loop & HR Pipeline Builder */}
+          <div className="mt-4 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="max-w-md">
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
+                  <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>{copy.multiStage.heading}</span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  {copy.multiStage.description}
+                </p>
+              </div>
+
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => toggleMultiStage(false)}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    !config.multiStageEnabled
+                      ? 'bg-brand-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                  }`}
                 >
-                  <option value={3}>{copy.roundOptions[3]}</option>
-                  <option value={5}>{copy.roundOptions[5]}</option>
-                  <option value={6}>{copy.roundOptions[6]}</option>
-                  <option value={8}>{copy.roundOptions[8]}</option>
-                  <option value={12}>{copy.roundOptions[12]}</option>
-                </select>
+                  {copy.multiStage.singleMode}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleMultiStage(true)}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    config.multiStageEnabled
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  {copy.multiStage.multiMode}
+                </button>
               </div>
             </div>
+
+            {config.multiStageEnabled && (
+              <div className="mt-3 space-y-3 border-t border-indigo-200/70 pt-3 dark:border-indigo-900/50">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {copy.multiStage.presetsLabel}
+                  </span>
+                  {MULTI_STAGE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyLoopPreset(preset.id)}
+                      className="rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+                    >
+                      {copy.multiStage.presets[preset.id]}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2">
+                  {activeStages.map((stage, idx) => (
+                    <div
+                      key={stage.id}
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <span className="min-w-[54px] rounded bg-indigo-50 px-2 py-1 text-center font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        {copy.multiStage.stageNumber(idx + 1)}
+                      </span>
+
+                      <select
+                        value={stage.type}
+                        onChange={(e) =>
+                          updateStage(idx, { type: e.target.value as InterviewType })
+                        }
+                        className="min-w-[180px] flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      >
+                        {INTERVIEW_TYPE_ORDER.map((type) => (
+                          <option key={type} value={type}>
+                            {copy.interviewTypeOptions[type]}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={stage.style}
+                        onChange={(e) =>
+                          updateStage(idx, { style: e.target.value as InterviewerStyle })
+                        }
+                        className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      >
+                        {(['friendly', 'rigorous', 'challenging'] as InterviewerStyle[]).map(
+                          (style) => (
+                            <option key={style} value={style}>
+                              {copy.styleOptions[style]}
+                            </option>
+                          )
+                        )}
+                      </select>
+
+                      <select
+                        value={stage.rounds}
+                        onChange={(e) =>
+                          updateStage(idx, { rounds: Number(e.target.value) })
+                        }
+                        className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      >
+                        {[2, 3, 4, 5, 6].map((n) => (
+                          <option key={n} value={n}>
+                            {n} {copy.multiStage.roundsShort}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => moveStage(idx, -1)}
+                          disabled={idx === 0}
+                          aria-label={copy.multiStage.moveUpAria}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveStage(idx, 1)}
+                          disabled={idx === activeStages.length - 1}
+                          aria-label={copy.multiStage.moveDownAria}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeStage(idx)}
+                          disabled={activeStages.length <= 1}
+                          aria-label={copy.multiStage.removeAria}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={addStage}
+                    disabled={activeStages.length >= 8}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{copy.multiStage.addStage.replace(/^\+\s*/, '')}</span>
+                  </button>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {copy.multiStage.totalSummary(activeStages.length, totalStageRounds)} ·{' '}
+                    {copy.multiStage.voiceAutoNote}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="mt-4 flex flex-1 flex-col">

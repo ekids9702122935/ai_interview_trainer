@@ -50,10 +50,13 @@ export const enMessages: Messages = {
     },
     interviewTypeLabel: 'Interview Type',
     interviewTypeOptions: {
+      hr: 'HR Screening & Culture / Salary Q&A',
       technical: 'Technical Depth & Project Deep-Dive',
       'system-design': 'System Design & Architecture',
       behavioral: 'Behavioral (STAR)',
+      'hiring-manager': 'Hiring Manager (Ownership & 30-60-90 Plan)',
       product: 'Product & Business Sense',
+      executive: 'Executive / Bar-Raiser Final Round',
       general: 'General Comprehensive',
     },
     styleLabel: 'Interviewer Style',
@@ -74,6 +77,28 @@ export const enMessages: Messages = {
     jdLabel: 'Job Description (JD)',
     jdPlaceholder:
       'Paste key responsibilities and requirements so the interviewer aligns questions against your resume...',
+    multiStage: {
+      heading: 'Multi-Stage Interview Loop (with HR & Panel Stages)',
+      description:
+        'Simulate real company hiring loops (HR Screening -> Technical -> Hiring Manager / Executive), automatically switching interviewer persona & voice.',
+      singleMode: 'Single Stage',
+      multiMode: 'Multi-Stage Loop',
+      presetsLabel: 'Loop Templates:',
+      presets: {
+        'standard-3': 'Standard 3-Stage (HR -> Tech -> Manager)',
+        'full-onsite-4': 'Full Onsite 4-Stage (HR -> Tech -> SysDesign -> Exec)',
+        'hr-tech-2': '2-Stage (HR + Technical)',
+        'hr-behavioral-2': '2-Stage (HR + Behavioral)',
+      },
+      addStage: '+ Add Stage',
+      stageNumber: (index) => `Stage ${index}`,
+      roundsShort: 'rounds',
+      totalSummary: (stages, rounds) => `${stages} stages · ${rounds} total planned rounds`,
+      moveUpAria: 'Move stage up',
+      moveDownAria: 'Move stage down',
+      removeAria: 'Remove stage',
+      voiceAutoNote: 'When Gemini Neural Voice is active, each stage uses a distinct interviewer voice.',
+    },
     nonNative: {
       heading: 'Non-Native Speaker Practice Mode',
       description:
@@ -162,6 +187,10 @@ export const enMessages: Messages = {
   },
   interview: {
     roundProgress: (current, max) => `Round ${current} / ${max}`,
+    stageProgress: (current, total, label) => `Stage ${current}/${total}: ${label}`,
+    nextStageButton: 'Next Stage →',
+    stageDivider: (index, label) => `Stage ${index} Begins · ${label}`,
+    stageCompleteNotice: 'Stage target rounds reached — wrap up or advance anytime:',
     interviewLanguageLabel: 'Interview language',
     autoSpeakOn: 'Auto-Speak',
     autoSpeakOff: 'Muted',
@@ -298,6 +327,9 @@ export const enMessages: Messages = {
     candidateSummaryLabel: 'Your Response Summary',
     interviewerFeedbackLabel: 'Interviewer Feedback',
     suggestedImprovementLabel: 'How to Improve',
+    stageBreakdownHeading: 'Stage-by-Stage Hiring Committee Breakdown',
+    stageHighlightsLabel: 'Stage Highlights',
+    stageNextFocusLabel: 'Next Prep Focus',
     languageCoaching: {
       heading: 'Non-Native Fluency & Expression Coaching',
       fluencyLabel: 'Spoken Fluency',
@@ -338,6 +370,7 @@ export const enMessages: Messages = {
       grammarLabel: 'Grammar & Clarity',
       recurringHeading: '### Recurring Language Patterns',
       upgradesHeading: '### Key Expression Upgrades',
+      stageBreakdownHeading: '## Stage-by-Stage Hiring Committee Breakdown',
       transcriptHeading: '## Full Transcript',
       interviewerSpeaker: 'Interviewer',
       candidateSpeaker: 'Candidate',
@@ -367,6 +400,7 @@ export const enMessages: Messages = {
     delete: 'Delete',
     viewReport: 'View Report',
     savedTurnsBadge: (turns, tips) => `${turns} msgs · ${tips} AI tips`,
+    multiStageBadge: (count) => `${count}-Stage Loop`,
   },
   interviewLanguages: {
     'en-US': 'English',

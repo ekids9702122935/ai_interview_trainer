@@ -18,14 +18,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const { providerConfig, interviewConfig, messages } = parsed.data;
+    const { providerConfig, interviewConfig, messages, activeStageIndex = 0 } = parsed.data;
     const resolved = resolveRuntimeProviderConfig(providerConfig);
 
     const hint = await generateCompletion({
       config: resolved,
       systemPrompt:
         'You are a concise interview coach. Provide only brief answering angles, never a full script.',
-      messages: [{ role: 'candidate', content: buildHintPrompt(interviewConfig, messages) }],
+      messages: [
+        {
+          role: 'candidate',
+          content: buildHintPrompt(interviewConfig, messages, activeStageIndex),
+        },
+      ],
       temperature: 0.5,
       maxTokens: 1500,
       signal: request.signal,

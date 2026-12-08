@@ -9,6 +9,7 @@ import {
   DEFAULT_VOICE_SETTINGS,
   PROVIDER_DEFINITIONS,
 } from '@/lib/llm/presets';
+import { getEffectiveStages } from '@/lib/interview/stages';
 import { DEFAULT_INTERVIEW_CONFIG } from '@/lib/sample-data';
 import type {
   InterviewConfig,
@@ -84,10 +85,11 @@ export function saveVoiceSettings(settings: VoiceSettings): void {
 export function loadInterviewDraft(): InterviewConfig {
   const stored = safeReadJson<Partial<InterviewConfig>>(KEYS.draft, {});
   const coachRaw = stored.nonNativeCoach;
-  return {
+  const merged: InterviewConfig = {
     ...DEFAULT_INTERVIEW_CONFIG,
     ...stored,
     language: normalizeInterviewLanguage(stored.language),
+    multiStageEnabled: Boolean(stored.multiStageEnabled),
     nonNativeCoach: {
       enabled: Boolean(coachRaw?.enabled ?? DEFAULT_NON_NATIVE_COACH.enabled),
       nativeLanguage: normalizeInterviewLanguage(
@@ -99,6 +101,10 @@ export function loadInterviewDraft(): InterviewConfig {
           : DEFAULT_NON_NATIVE_COACH.autoFeedback,
     },
   };
+  if (merged.multiStageEnabled) {
+    merged.stages = getEffectiveStages(merged);
+  }
+  return merged;
 }
 
 export function saveInterviewDraft(config: InterviewConfig): void {

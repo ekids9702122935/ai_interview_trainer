@@ -129,7 +129,8 @@ npm run dev
 - **`Target Role *`（目标岗位名称）**：必填，例如 `Senior Frontend Engineer` 或 `Product Manager`。
 - **`Target Company / Team`（目标公司/团队背景）**：选填，帮助面试官贴近业务语境提问。
 - **`Seniority Level`（目标职级）**：`Intern` / `Junior` / `Mid-level` / `Senior` / `Staff / Principal`。
-- **`Interview Type`（面试类型）**：技术深度深挖、系统设计、行为面试（STAR）、产品与业务分析、综合能力面。
+- **`Interview Type`（面试类型）**：**HR 初筛与文化/薪资问答**（含求职动机、离职原因、到岗时间、期望薪资及反问 HR）、技术深度深挖、系统设计、行为面试（STAR）、**用人主管面谈**、产品与业务分析、**高层/终面评估**、综合能力面。
+- **`Multi-Stage Loop`（多关卡连续通关）**：可切换为真实企业连环面试模式，一键套用“标准三关（HR → 技术 → 主管）”或“完整四关”，也可自定义增删/排序关卡及轮次；进入面试间后可在顶部关卡条点击 **`进入下一关`** 无缝交接给下一位面试官与专属音色，并在报告中获得分关卡总结。
 - **`Interviewer Style`（面试官风格）**：温和引导型、专业严谨型、压力追问型。
 - **`Interview Language`（面试语言）**：支持 9 种选项：
   `English`、`繁體中文`、`简体中文`、`日本語`、`한국어`、`Español`、`Français`、`Deutsch`、`Bilingual (EN + ZH)`。

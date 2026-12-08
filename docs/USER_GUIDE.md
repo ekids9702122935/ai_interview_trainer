@@ -101,9 +101,10 @@ On the **`Setup`** screen:
 
 1. **Quick Sample or Personal Resume**:
    - Click **`Quick sample`** (`Frontend`, `Backend`, or `AI PM`) to try the app immediately, or upload a **`.pdf` / `.md` / `.txt`** resume (up to 5 MB; pure-JS `unpdf` extraction) or paste text directly.
-2. **Target Role & Interview Settings**:
-   - Fill in **`Target Role *`**, optional **`Target Company / Team`**, **`Seniority Level`**, **`Interview Type`**, **`Interviewer Style`**, **`Planned Rounds`** (`3 / 5 / 6 / 8 / 12`), and **`Job Description (JD)`**.
-   - Select **`Interview Language`**: `English`, `繁體中文`, `简体中文`, `日本語`, `한국어`, `Español`, `Français`, `Deutsch`, or `Bilingual (EN + ZH)`.
+2. **Target Role, HR / Stage Type & Multi-Stage Hiring Loop**:
+   - Fill in **`Target Role *`**, optional **`Target Company / Team`**, **`Seniority Level`**, **`Interview Language`**, and **`Job Description (JD)`**.
+   - Choose **`Single Stage`** (select from **`HR Screening & Culture / Salary Q&A`**, `Technical`, `System Design`, `Behavioral`, **`Hiring Manager`**, `Product`, **`Executive / Bar-Raiser`**, or `General`) OR switch to **`Multi-Stage Loop`** and pick a template (`Standard 3-Stage: HR -> Tech -> Manager`, `Full Onsite 4-Stage`, `HR + Tech`, `HR + Behavioral`) or customize your own stages.
+   - Inside the Interview Room, a Stage Stepper bar shows your progress and lets you click **`Next Stage`** seamlessly once a stage's rounds wrap up (each stage switches interviewer persona and neural voice automatically).
 3. **Recommended Setup for Non-Native Practice** (e.g., practicing an English interview as a Traditional Chinese speaker):
    - Set **`Interview Language`** to **`English`**.
    - Under **`Non-Native Speaker Practice Mode`**, check **`Enable Non-Native Coaching`**.

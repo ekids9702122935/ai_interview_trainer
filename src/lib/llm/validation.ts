@@ -163,14 +163,36 @@ export const nonNativeCoachSchema = z.object({
   autoFeedback: z.boolean(),
 });
 
+export const interviewTypeSchema = z.enum([
+  'hr',
+  'technical',
+  'system-design',
+  'behavioral',
+  'hiring-manager',
+  'product',
+  'executive',
+  'general',
+]);
+
+export const interviewStageSchema = z.object({
+  id: z.string().min(1).max(80),
+  type: interviewTypeSchema,
+  title: z.string().trim().max(100).optional(),
+  rounds: z.number().int().min(1).max(12),
+  style: z.enum(['friendly', 'rigorous', 'challenging']),
+  voiceName: z.string().trim().max(64).optional(),
+});
+
 export const interviewConfigSchema = z.object({
   targetRole: z.string().trim().min(1, 'Target role is required').max(120),
   company: z.string().trim().max(120).optional().default(''),
   seniority: z.enum(['intern', 'junior', 'mid', 'senior', 'staff']),
-  interviewType: z.enum(['technical', 'system-design', 'behavioral', 'product', 'general']),
+  interviewType: interviewTypeSchema,
   style: z.enum(['friendly', 'rigorous', 'challenging']),
   language: interviewLanguageSchema,
   maxRounds: z.number().int().min(1).max(20),
+  multiStageEnabled: z.boolean().optional(),
+  stages: z.array(interviewStageSchema).max(8).optional(),
   resumeText: z.string().max(30000).default(''),
   jobDescription: z.string().max(15000).default(''),
   nonNativeCoach: nonNativeCoachSchema.optional(),
@@ -181,6 +203,10 @@ export const chatMessageSchema = z.object({
   role: z.enum(['interviewer', 'candidate']),
   content: z.string().min(1).max(20000),
   timestamp: z.number(),
+  stageId: z.string().max(80).optional(),
+  stageType: interviewTypeSchema.optional(),
+  stageIndex: z.number().int().min(0).max(20).optional(),
+  stageTotal: z.number().int().min(1).max(20).optional(),
   languageAlert: z
     .object({
       detectedLanguage: z.string().max(64),
@@ -201,12 +227,14 @@ export const chatRequestSchema = z.object({
   interviewConfig: interviewConfigSchema,
   messages: z.array(chatMessageSchema).max(60),
   currentRound: z.number().int().min(1).max(25).optional(),
+  activeStageIndex: z.number().int().min(0).max(15).optional(),
 });
 
 export const hintRequestSchema = z.object({
   providerConfig: providerConfigSchema,
   interviewConfig: interviewConfigSchema,
   messages: z.array(chatMessageSchema).max(60),
+  activeStageIndex: z.number().int().min(0).max(15).optional(),
 });
 
 export const evaluateRequestSchema = z.object({

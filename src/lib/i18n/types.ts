@@ -76,6 +76,27 @@ export interface Messages {
     };
     jdLabel: string;
     jdPlaceholder: string;
+    multiStage: {
+      heading: string;
+      description: string;
+      singleMode: string;
+      multiMode: string;
+      presetsLabel: string;
+      presets: {
+        'standard-3': string;
+        'full-onsite-4': string;
+        'hr-tech-2': string;
+        'hr-behavioral-2': string;
+      };
+      addStage: string;
+      stageNumber: (index: number) => string;
+      roundsShort: string;
+      totalSummary: (stages: number, rounds: number) => string;
+      moveUpAria: string;
+      moveDownAria: string;
+      removeAria: string;
+      voiceAutoNote: string;
+    };
     nonNative: {
       heading: string;
       description: string;
@@ -152,6 +173,10 @@ export interface Messages {
   };
   interview: {
     roundProgress: (current: number, max: number) => string;
+    stageProgress: (current: number, total: number, label: string) => string;
+    nextStageButton: string;
+    stageDivider: (index: number, label: string) => string;
+    stageCompleteNotice: string;
     interviewLanguageLabel: string;
     autoSpeakOn: string;
     autoSpeakOff: string;
@@ -277,6 +302,9 @@ export interface Messages {
     candidateSummaryLabel: string;
     interviewerFeedbackLabel: string;
     suggestedImprovementLabel: string;
+    stageBreakdownHeading: string;
+    stageHighlightsLabel: string;
+    stageNextFocusLabel: string;
     languageCoaching: {
       heading: string;
       fluencyLabel: string;
@@ -317,6 +345,7 @@ export interface Messages {
       grammarLabel: string;
       recurringHeading: string;
       upgradesHeading: string;
+      stageBreakdownHeading: string;
       transcriptHeading: string;
       interviewerSpeaker: string;
       candidateSpeaker: string;
@@ -343,6 +372,7 @@ export interface Messages {
     delete: string;
     viewReport: string;
     savedTurnsBadge: (turns: number, tips: number) => string;
+    multiStageBadge: (count: number) => string;
   };
   interviewLanguages: Record<InterviewLanguage, string>;
 }

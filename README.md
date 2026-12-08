@@ -9,7 +9,7 @@ An open-source AI mock interviewer web application supporting **resume & job-des
 
 ## Features
 
-- **Resume & JD Tailoring**: Upload `.pdf`, `.md`, or `.txt` resumes (pure-JS PDF parsing via `unpdf`, no native binaries) or paste text directly. Customize target role, company, seniority level, interview type, interviewer style, planned rounds, and interview language.
+- **Resume & JD Tailoring + Multi-Stage Hiring Loops (with HR & Panel Q&A)**: Upload `.pdf`, `.md`, or `.txt` resumes (pure-JS PDF parsing via `unpdf`, no native binaries) or paste text directly. Practice **Single Stage** (`HR Screening`, `Technical`, `System Design`, `Behavioral`, `Hiring Manager`, `Product`, `Executive`, `General`) or chain realistic **Multi-Stage Loops** (e.g. `HR -> Technical -> Hiring Manager -> Executive`) with seamless stage handovers, distinct neural interviewer voices per round, and stage-by-stage evaluation breakdowns.
 - **English-Default UI with Live Language Switching**: Ships in **English** by default with an instant header switcher for **English**, **繁體中文**, **简体中文**, and **日本語**.
 - **Selectable & Live-Switchable Interview Language**: Conduct interviews in **English**, **繁體中文**, **简体中文**, **日本語**, **한국어**, **Español**, **Français**, **Deutsch**, or **Bilingual (EN + ZH)** — configurable both during setup and **mid-interview** from the Interview Room toolbar.
 - **Natural Human-Like Voice, Live Speed Control & Hands-Free Call Mode**:
