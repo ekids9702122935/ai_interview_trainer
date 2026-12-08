@@ -31,7 +31,7 @@ export async function POST(request: Request) {
       messages: [{ role: 'candidate', content: buildEvaluationPrompt(interviewConfig, messages) }],
       temperature: 0.2,
       jsonMode: true,
-      maxTokens: 3200,
+      maxTokens: 6144,
       signal: request.signal,
     });
 

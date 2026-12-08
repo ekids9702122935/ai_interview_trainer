@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       systemPrompt: 'You are a connectivity test assistant. Reply briefly.',
       messages: [{ role: 'candidate', content: 'Reply with OK.' }],
       temperature: 0,
-      maxTokens: 20,
+      maxTokens: 512,
       signal: request.signal,
     });
 

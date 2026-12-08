@@ -3,7 +3,11 @@ import {
   normalizeInterviewLanguage,
   normalizeUiLocale,
 } from '@/lib/i18n';
-import { DEFAULT_PROVIDER_CONFIG, DEFAULT_VOICE_SETTINGS } from '@/lib/llm/presets';
+import {
+  DEFAULT_PROVIDER_CONFIG,
+  DEFAULT_VOICE_SETTINGS,
+  PROVIDER_DEFINITIONS,
+} from '@/lib/llm/presets';
 import { DEFAULT_INTERVIEW_CONFIG } from '@/lib/sample-data';
 import type {
   InterviewConfig,
@@ -53,7 +57,14 @@ function safeWriteJson<T>(key: string, value: T): void {
 
 export function loadProviderConfig(): ProviderConfig {
   const stored = safeReadJson<Partial<ProviderConfig>>(KEYS.provider, {});
-  return { ...DEFAULT_PROVIDER_CONFIG, ...stored };
+  const merged = { ...DEFAULT_PROVIDER_CONFIG, ...stored };
+  if (
+    merged.provider === 'gemini' &&
+    (merged.model === 'gemini-2.5-flash' || merged.model === 'gemini-2.0-flash')
+  ) {
+    merged.model = PROVIDER_DEFINITIONS.gemini.defaultModel;
+  }
+  return merged;
 }
 
 export function saveProviderConfig(config: ProviderConfig): void {

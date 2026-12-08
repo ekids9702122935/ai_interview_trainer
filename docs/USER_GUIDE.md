@@ -56,7 +56,7 @@ npm run dev
 #### 方式 A：在网页界面中配置（BYOK，推荐）
 1. 点击页面右上角带状态圆点的 **`Configure Model`（配置云端模型）** 按钮，打开 **`Model & Voice Settings`（模型与语音设置）** 弹窗。
 2. 在 **`Online Cloud LLMs`（在线大模型接入）** 标签页选择你的云端服务商：
-   - **Google Gemini**：默认端点 `https://generativelanguage.googleapis.com/v1beta`，可选 `gemini-2.5-flash`、`gemini-2.5-pro` 等。
+   - **Google Gemini**：默认端点 `https://generativelanguage.googleapis.com/v1beta`，可选 `gemini-3.5-flash-lite`、`gemini-3.5-flash`、`gemini-flash-latest` 等（支持 `AIza...` 与 `AQ....` 密钥）。
    - **OpenAI**：默认端点 `https://api.openai.com/v1`，可选 `gpt-4o-mini`、`gpt-4o`、`o3-mini` 等。
    - **Anthropic Claude**：默认端点 `https://api.anthropic.com/v1`，可选 `claude-sonnet-4-20250514`、`claude-3-5-haiku-latest` 等。
    - **OpenAI-Compatible Cloud API（OpenAI 兼容云端接口）**：内置 **DeepSeek**、**OpenRouter**、**Groq Cloud**、**Qwen (DashScope)**、**SiliconFlow**、**Moonshot Kimi**、**xAI Grok** 预设，也可选择 **`Custom HTTPS Cloud Endpoint`** 填入任意公开 `https://` 在线模型端点。

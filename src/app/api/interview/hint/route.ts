@@ -27,7 +27,7 @@ export async function POST(request: Request) {
         'You are a concise interview coach. Provide only brief answering angles, never a full script.',
       messages: [{ role: 'candidate', content: buildHintPrompt(interviewConfig, messages) }],
       temperature: 0.5,
-      maxTokens: 500,
+      maxTokens: 1500,
       signal: request.signal,
     });
 

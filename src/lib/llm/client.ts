@@ -302,15 +302,26 @@ export async function generateCompletion({
     }
 
     const data = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+        finishReason?: string;
+      }>;
     };
+    const candidate = data.candidates?.[0];
     const text =
-      data.candidates?.[0]?.content?.parts
-        ?.map((part) => (typeof part.text === 'string' ? part.text : ''))
+      candidate?.content?.parts
+        ?.filter((part) => !part.thought && typeof part.text === 'string')
+        .map((part) => part.text ?? '')
         .join('')
         .trim() ?? '';
 
     if (!text) {
+      if (candidate?.finishReason === 'MAX_TOKENS') {
+        throw new UpstreamLlmError(
+          'Gemini hit maxOutputTokens before producing visible text (likely consumed by reasoning tokens).',
+          502
+        );
+      }
       throw new UpstreamLlmError('Gemini returned an empty response.', 502);
     }
     return text;

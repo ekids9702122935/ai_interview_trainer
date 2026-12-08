@@ -60,21 +60,25 @@ export function extractGeminiDelta(dataPayload: string): SseDeltaResult {
   try {
     const parsed = JSON.parse(trimmed) as {
       candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
         finishReason?: string;
       }>;
     };
     const candidate = parsed.candidates?.[0];
     const parts = candidate?.content?.parts;
+    const isFinished =
+      Boolean(candidate?.finishReason) &&
+      candidate?.finishReason !== 'FINISH_REASON_UNSPECIFIED';
     if (Array.isArray(parts)) {
       const text = parts
-        .map((part) => (typeof part.text === 'string' ? part.text : ''))
+        .filter((part) => !part.thought && typeof part.text === 'string')
+        .map((part) => part.text ?? '')
         .join('');
       if (text.length > 0) {
-        return { text };
+        return isFinished ? { text, done: true } : { text };
       }
     }
-    if (candidate?.finishReason && candidate.finishReason !== 'FINISH_REASON_UNSPECIFIED') {
+    if (isFinished) {
       return { done: true };
     }
   } catch {

@@ -27,9 +27,15 @@ export const PROVIDER_DEFINITIONS: Record<LlmProviderId, ProviderDefinition> = {
     shortLabel: 'Gemini',
     description: 'Google AI Studio / Gemini official cloud API',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: 'gemini-2.5-flash',
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
-    keyPlaceholder: 'AIza...',
+    defaultModel: 'gemini-3.5-flash-lite',
+    models: [
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-flash-lite-latest',
+      'gemini-flash-latest',
+      'gemini-pro-latest',
+    ],
+    keyPlaceholder: 'AIza... or AQ....',
     envVarHint: 'GEMINI_API_KEY',
   },
   openai: {

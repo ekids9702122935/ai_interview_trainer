@@ -27,12 +27,17 @@ describe('provider SSE extractors', () => {
     expect(extractOpenAiDelta('not-json')).toEqual({});
   });
 
-  it('extracts Gemini SSE candidate parts', () => {
+  it('extracts Gemini SSE candidate parts and skips thought parts', () => {
     expect(
       extractGeminiDelta(
-        '{"candidates":[{"content":{"parts":[{"text":"Describe your "},{"text":"architecture"}]}}]}'
+        '{"candidates":[{"content":{"parts":[{"text":"internal reasoning","thought":true},{"text":"Describe your "},{"text":"architecture"}]}}]}'
       )
     ).toEqual({ text: 'Describe your architecture' });
+    expect(
+      extractGeminiDelta(
+        '{"candidates":[{"content":{"parts":[{"text":"only thought","thought":true}]}},{"finishReason":"STOP"}]}'
+      )
+    ).toEqual({});
     expect(
       extractGeminiDelta('{"candidates":[{"finishReason":"STOP"}]}')
     ).toEqual({ done: true });

@@ -58,7 +58,7 @@ interface InterviewRoomProps {
 }
 
 function renderInlineFormatting(line: string) {
-  const tokens = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  const tokens = line.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g);
   return tokens.map((token, idx) => {
     if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
       return (
@@ -77,21 +77,54 @@ function renderInlineFormatting(line: string) {
         </strong>
       );
     }
+    if (token.startsWith('*') && token.endsWith('*') && token.length >= 2) {
+      return (
+        <em key={idx} className="italic opacity-90">
+          {token.slice(1, -1)}
+        </em>
+      );
+    }
     return <span key={idx}>{token}</span>;
   });
 }
 
-function FormattedMessageText({ text }: { text: string }) {
+function FormattedMessageText({
+  text,
+  compact = false,
+}: {
+  text: string;
+  compact?: boolean;
+}) {
   const lines = text.split('\n');
   return (
-    <div className="space-y-1.5 text-sm leading-relaxed">
-      {lines.map((line, idx) =>
-        line.trim() === '' ? (
-          <div key={idx} className="h-1" />
-        ) : (
-          <p key={idx}>{renderInlineFormatting(line)}</p>
-        )
-      )}
+    <div className={compact ? 'space-y-1 text-xs leading-relaxed' : 'space-y-1.5 text-sm leading-relaxed'}>
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          return <div key={idx} className="h-1" />;
+        }
+        if (/^[-*_]{3,}$/.test(trimmed)) {
+          return <hr key={idx} className="my-1.5 border-current/15" />;
+        }
+        const headingMatch = /^#{1,4}\s+(.+)$/.exec(trimmed);
+        if (headingMatch) {
+          return (
+            <p key={idx} className="font-semibold">
+              {renderInlineFormatting(headingMatch[1])}
+            </p>
+          );
+        }
+        const bulletMatch = /^[-*+]\s+(.+)$/.exec(trimmed);
+        if (bulletMatch) {
+          return (
+            <div key={idx} className="flex gap-1.5 pl-1">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-60" />
+              <div>{renderInlineFormatting(bulletMatch[1])}</div>
+            </div>
+          );
+        }
+        return <p key={idx}>{renderInlineFormatting(line)}</p>;
+      })}
     </div>
   );
 }
@@ -460,22 +493,28 @@ export function InterviewRoom({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [commitPartialInterviewerMessage, isStreaming, tts]);
 
+  const requestNextTurnRef = useRef(requestNextInterviewerTurn);
+
   useEffect(() => {
-    if (!hasAutoStartedRef.current && messages.length === 0) {
+    requestNextTurnRef.current = requestNextInterviewerTurn;
+  }, [requestNextInterviewerTurn]);
+
+  useEffect(() => {
+    if (latestMessagesRef.current.length === 0 && !hasAutoStartedRef.current) {
       hasAutoStartedRef.current = true;
-      void requestNextInterviewerTurn([]);
+      void requestNextTurnRef.current([]);
     }
-  }, [messages.length, requestNextInterviewerTurn]);
+    return () => {
+      if (latestMessagesRef.current.length === 0) {
+        hasAutoStartedRef.current = false;
+      }
+      abortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streamingContent, hintText]);
-
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
 
   const handleToggleMic = () => {
     if (stt.isListening) {
@@ -1209,7 +1248,7 @@ export function InterviewRoom({
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
-            <div className="whitespace-pre-wrap leading-relaxed">{hintText}</div>
+            <FormattedMessageText text={hintText} compact />
           </div>
         )}
 

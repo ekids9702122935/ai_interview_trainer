@@ -20,7 +20,7 @@
   - **即時「怎麼說」助手**（`/api/interview/express-helper`）：輸入母語想法即可產生 3 種適合口說的道地表達與核心領域詞彙，支援一鍵填入回答。
   - **按需翻譯與慢速跟讀**：提供面試官題目翻譯（`/api/interview/translate`）、`0.8x` 慢速影子跟讀播放、面試後口說專項評估，以及可反覆跟讀的本機 **句庫（Phrases）**。
 - **僅限雲端線上大模型（不使用本機模型）**：
-  - **Google Gemini**（`gemini-2.5-flash`、`gemini-2.5-pro`、`gemini-2.0-flash`）
+  - **Google Gemini**（`gemini-3.5-flash-lite`、`gemini-3.5-flash`、`gemini-flash-latest`）
   - **OpenAI**（`gpt-4o-mini`、`gpt-4o`、`o3-mini`）
   - **Anthropic Claude**（`claude-sonnet-4-20250514`、`claude-3-5-haiku-latest`）
   - **OpenAI 相容雲端端點**：內建 DeepSeek、OpenRouter、Groq、通義千問（DashScope）、矽基流動（SiliconFlow）、Moonshot Kimi、xAI Grok 及任意公開 `https://` 自訂端點。
@@ -33,7 +33,7 @@
 
 | 服務商 | 協定 | 預設 Base URL | 常見模型範例 |
 | --- | --- | --- | --- |
-| Google Gemini | Gemini REST + SSE | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash`, `gemini-2.5-pro` |
+| Google Gemini | Gemini REST + SSE | `https://generativelanguage.googleapis.com/v1beta` | `gemini-3.5-flash-lite`, `gemini-3.5-flash` |
 | OpenAI | Chat Completions + SSE | `https://api.openai.com/v1` | `gpt-4o-mini`, `gpt-4o`, `o3-mini` |
 | Anthropic | Messages API + SSE | `https://api.anthropic.com/v1` | `claude-sonnet-4-20250514`, `claude-3-5-haiku-latest` |
 | OpenAI 相容端點 | Chat Completions + SSE | DeepSeek / OpenRouter / Groq / Qwen / SiliconFlow / 自訂 HTTPS | `deepseek-chat`, `qwen-plus` 等 |

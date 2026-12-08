@@ -21,7 +21,7 @@ An open-source AI mock interviewer web application supporting **resume & job-des
   - Live **"How to Say..." Express Helper** to turn native-language ideas into 3 interview-ready spoken options (`/api/interview/express-helper`).
   - On-demand question translation with key domain terms (`/api/interview/translate`), quick `0.8x` slow shadowing audio playback, post-interview fluency reporting, and a persistent **Phrasebook**.
 - **Online Cloud LLMs Only (No Local Models)**:
-  - **Google Gemini** (`gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.0-flash`)
+  - **Google Gemini** (`gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-flash-latest`)
   - **OpenAI** (`gpt-4o-mini`, `gpt-4o`, `o3-mini`)
   - **Anthropic Claude** (`claude-sonnet-4-20250514`, `claude-3-5-haiku-latest`)
   - **OpenAI-Compatible Cloud Endpoints**: Built-in presets for DeepSeek, OpenRouter, Groq, Qwen (DashScope), SiliconFlow, Moonshot Kimi, xAI Grok, and custom public `https://` endpoints.
@@ -34,7 +34,7 @@ An open-source AI mock interviewer web application supporting **resume & job-des
 
 | Provider | Protocol | Default Base URL | Example Models |
 | --- | --- | --- | --- |
-| Google Gemini | Gemini REST + SSE | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash`, `gemini-2.5-pro` |
+| Google Gemini | Gemini REST + SSE | `https://generativelanguage.googleapis.com/v1beta` | `gemini-3.5-flash-lite`, `gemini-3.5-flash` |
 | OpenAI | Chat Completions + SSE | `https://api.openai.com/v1` | `gpt-4o-mini`, `gpt-4o`, `o3-mini` |
 | Anthropic | Messages API + SSE | `https://api.anthropic.com/v1` | `claude-sonnet-4-20250514`, `claude-3-5-haiku-latest` |
 | OpenAI-Compatible | Chat Completions + SSE | DeepSeek / OpenRouter / Groq / Qwen / SiliconFlow / Custom HTTPS | `deepseek-chat`, `qwen-plus`, etc. |

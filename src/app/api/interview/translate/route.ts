@@ -36,7 +36,7 @@ export async function POST(request: Request) {
       ],
       temperature: 0.2,
       jsonMode: true,
-      maxTokens: 900,
+      maxTokens: 2048,
       signal: request.signal,
     });
 
