@@ -2,7 +2,8 @@
 
 An open-source AI mock interviewer web application supporting **resume & job-description customization**, **text + voice interaction**, **multilingual UI and interview language switching**, and **multiple cloud LLM providers** (MIT Licensed).
 
-> 📘 **详细中文使用与配置指南 / Step-by-Step User Guide**: See [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) for guided setup, cloud LLM/voice configuration, anytime barge-in, and non-native speaking practice instructions.
+> 🌐 **Documentation Languages**: **English** | [繁體中文](./README.zh-TW.md)
+> 📘 **User Guides / 使用指南**: [繁體中文使用與設定指南](./docs/USER_GUIDE.zh-TW.md) | [简体中文使用与配置指南](./docs/USER_GUIDE.md)
 
 ---
 
@@ -67,7 +68,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in desktop **Chrome** or **Edge** for built-in Web Speech API support. For a complete walkthrough of model setup, voice barge-in, and Non-Native Practice Mode, read the [User Guide](./docs/USER_GUIDE.md).
+Open [http://localhost:3000](http://localhost:3000) in desktop **Chrome** or **Edge** for built-in Web Speech API support. For a complete walkthrough of model setup, voice barge-in, and Non-Native Practice Mode, read the [User Guide (繁體中文)](./docs/USER_GUIDE.zh-TW.md) or [User Guide (简体中文)](./docs/USER_GUIDE.md).
 
 ---
 
