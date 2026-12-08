@@ -159,6 +159,11 @@ export interface Messages {
     geminiTtsVoiceLabel: string;
     geminiTtsBaseUrlLabel: string;
     geminiTtsApiKeyLabel: string;
+    geminiTtsLatencyTip: string;
+    testVoiceButton: string;
+    testingVoice: string;
+    testVoiceResult: (ms: number, engineLabel: string) => string;
+    testVoiceFailed: string;
     cloudVoiceSectionTitle: string;
     cloudBaseUrlLabel: string;
     cloudApiKeyLabel: string;

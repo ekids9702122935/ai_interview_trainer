@@ -50,6 +50,7 @@ import {
 import { formatDuration } from '@/lib/text-utils';
 import {
   extractCompleteSentencesFromBuffer,
+  extractEarlyClauseFromBuffer,
   measureSpokenUnits,
   normalizeForContinuousSpeech,
 } from '@/lib/voice/audio-utils';
@@ -442,7 +443,7 @@ export function InterviewRoom({
         voiceSyncFailsafeRef.current = window.setTimeout(() => {
           voiceSyncFailsafeRef.current = null;
           setVoiceSyncState(null);
-        }, 3200);
+        }, 9500);
       } else {
         clearVoiceSync();
       }
@@ -506,14 +507,23 @@ export function InterviewRoom({
                   streamingVoiceStarted = true;
                   tts.beginStreamingSpeech(msgId);
                 }
+                const isBrowserEngine = voiceSettings.ttsEngine === 'browser';
+                if (!hasFlushedFirstChunk && !isBrowserEngine && !pendingSpeechChunk) {
+                  const early = extractEarlyClauseFromBuffer(accumulated, spokenOffset, 52);
+                  if (early.clause) {
+                    spokenOffset = early.nextOffset;
+                    hasFlushedFirstChunk = true;
+                    tts.enqueueStreamingSentence(early.clause);
+                  }
+                }
+
                 const { sentences, nextOffset } = extractCompleteSentencesFromBuffer(
                   accumulated,
                   spokenOffset
                 );
                 if (sentences.length > 0) {
                   spokenOffset = nextOffset;
-                  const isBrowserEngine = voiceSettings.ttsEngine === 'browser';
-                  const firstChunkMinUnits = isBrowserEngine ? 45 : 32;
+                  const firstChunkMinUnits = isBrowserEngine ? 45 : 26;
 
                   for (const sentence of sentences) {
                     if (!hasFlushedFirstChunk) {
@@ -1608,13 +1618,15 @@ export function InterviewRoom({
                           <span>{copy.statusSynthesizing}</span>
                         </div>
                       )}
-                      <button
-                        type="button"
-                        onClick={clearVoiceSync}
-                        className="text-[11px] font-medium text-brand-600 hover:underline dark:text-brand-400"
-                      >
-                        {copy.showTextNow}
-                      </button>
+                      {voiceSyncState.visibleChars < msg.content.length && (
+                        <button
+                          type="button"
+                          onClick={clearVoiceSync}
+                          className="text-[11px] font-medium text-brand-600 hover:underline dark:text-brand-400"
+                        >
+                          {copy.showTextNow}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <FormattedMessageText text={msg.content} />

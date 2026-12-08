@@ -172,6 +172,12 @@ export const jaMessages: Messages = {
     geminiTtsVoiceLabel: 'ボイスペルソナ',
     geminiTtsBaseUrlLabel: 'Gemini 音声ベースURL',
     geminiTtsApiKeyLabel: 'Gemini 音声APIキー（空欄時はプロバイダーのキーを使用）',
+    geminiTtsLatencyTip:
+      '速度のヒント：Google Gemini プレビュー版 TTS はサーバー生成に通常 3〜6 秒かかります。0.3秒未満の即時応答を重視する場合は、ブラウザ自然音声（Edge Online Natural）または OpenAI `gpt-4o-mini-tts` をお試しください。',
+    testVoiceButton: '音声と速度をテスト',
+    testingVoice: '計測中...',
+    testVoiceResult: (ms, engineLabel) => `${(ms / 1000).toFixed(2)}秒で発話開始（${engineLabel}）`,
+    testVoiceFailed: '音声テストに失敗しました',
     cloudVoiceSectionTitle: 'クラウド音声エンドポイント（OpenAI互換Audio API）',
     cloudBaseUrlLabel: 'Cloud Voice Base URL',
     cloudApiKeyLabel: 'Cloud Voice API Key（空欄時はOpenAIキーを使用）',

@@ -173,6 +173,12 @@ export const enMessages: Messages = {
     geminiTtsVoiceLabel: 'Speaker Voice Persona',
     geminiTtsBaseUrlLabel: 'Gemini Voice Base URL',
     geminiTtsApiKeyLabel: 'Gemini Voice API Key (optional; defaults to Gemini provider key)',
+    geminiTtsLatencyTip:
+      'Note: Google Gemini preview TTS models typically take 3–6s on Google servers per turn. For <0.3s real-time voice replies, try Browser Neural Voices (Microsoft Edge Online Natural) or OpenAI Cloud TTS (gpt-4o-mini-tts).',
+    testVoiceButton: 'Test Voice & Speed',
+    testingVoice: 'Measuring speed...',
+    testVoiceResult: (ms, engineLabel) => `Audio started in ${(ms / 1000).toFixed(2)}s (${engineLabel})`,
+    testVoiceFailed: 'Voice test failed',
     cloudVoiceSectionTitle: 'Cloud Voice Endpoint (OpenAI-Compatible Audio API)',
     cloudBaseUrlLabel: 'Cloud Voice Base URL',
     cloudApiKeyLabel: 'Cloud Voice API Key (falls back to OpenAI key)',

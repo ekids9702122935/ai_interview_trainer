@@ -483,3 +483,50 @@ export function extractCompleteSentencesFromBuffer(
     nextOffset: emittedOffset + localStart,
   };
 }
+
+/**
+ * Splits a long opening sentence at the earliest natural clause pause (comma / semicolon / dash)
+ * once enough spoken context exists (>= minUnits) so cloud TTS starts synthesizing before a long
+ * multi-clause first question finishes streaming.
+ */
+export function extractEarlyClauseFromBuffer(
+  rawBuffer: string,
+  emittedOffset = 0,
+  minUnits = 52
+): { clause: string | null; nextOffset: number } {
+  const slice = rawBuffer.slice(emittedOffset);
+  if (!slice.trim() || measureSpokenUnits(slice) < minUnits) {
+    return { clause: null, nextOffset: emittedOffset };
+  }
+
+  for (let i = 0; i < slice.length; i += 1) {
+    const ch = slice[i];
+    const next = i + 1 < slice.length ? slice[i + 1] : '';
+    const isClausePunct =
+      ch === '，' ||
+      ch === '；' ||
+      ch === '—' ||
+      ((ch === ',' || ch === ';') && /\s/.test(next));
+
+    if (!isClausePunct) continue;
+
+    // Avoid splitting inside numbers such as 10,000.
+    const prev = i > 0 ? slice[i - 1] : '';
+    if (ch === ',' && /\d/.test(prev) && /\d/.test(next)) continue;
+
+    let end = i + 1;
+    while (end < slice.length && /\s/.test(slice[end])) {
+      end += 1;
+    }
+
+    const candidate = cleanTextForSpeech(slice.slice(0, end));
+    if (candidate && measureSpokenUnits(candidate) >= 34) {
+      return {
+        clause: candidate,
+        nextOffset: emittedOffset + end,
+      };
+    }
+  }
+
+  return { clause: null, nextOffset: emittedOffset };
+}

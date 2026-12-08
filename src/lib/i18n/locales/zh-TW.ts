@@ -171,6 +171,12 @@ export const zhTWMessages: Messages = {
     geminiTtsVoiceLabel: '說話者音色人格',
     geminiTtsBaseUrlLabel: 'Gemini 語音端點 URL',
     geminiTtsApiKeyLabel: 'Gemini 語音 API Key（留空則沿用主模型 Gemini Key）',
+    geminiTtsLatencyTip:
+      '速度提醒：Google Gemini 預覽版 TTS 模型在雲端推論首音約需 3–6 秒；若追求 <0.3 秒近乎零延遲的真人即時對答，建議切換為「瀏覽器自然語音（Edge Online Natural）」或 OpenAI `gpt-4o-mini-tts`。',
+    testVoiceButton: '實測語音速度與音色',
+    testingVoice: '測速中...',
+    testVoiceResult: (ms, engineLabel) => `首音耗時 ${(ms / 1000).toFixed(2)} 秒（${engineLabel}）`,
+    testVoiceFailed: '語音測試失敗',
     cloudVoiceSectionTitle: '雲端語音端點設定（OpenAI 相容音訊介面）',
     cloudBaseUrlLabel: 'Cloud Voice Base URL',
     cloudApiKeyLabel: 'Cloud Voice API Key（留空則沿用 OpenAI Key）',

@@ -15,6 +15,8 @@ import {
 
 export const runtime = 'nodejs';
 
+const geminiStreamSupportCache = new Map<string, boolean>();
+
 interface GeminiInlinePart {
   inlineData?: {
     mimeType?: string;
@@ -42,6 +44,7 @@ function buildGeminiTtsRequestBody(text: string, voiceName: string) {
       },
     ],
     generationConfig: {
+      temperature: 0.7,
       responseModalities: ['AUDIO'],
       speechConfig: {
         voiceConfig: {
@@ -72,6 +75,7 @@ function extractInlineAudioChunks(payload: GeminiGenerateContentResponse): Array
 }
 
 export async function POST(req: Request) {
+  const startedAt = Date.now();
   try {
     const rawBody = await req.json();
     const parsed = voiceTtsRequestSchema.safeParse(rawBody);
@@ -95,9 +99,10 @@ export async function POST(req: Request) {
       const model = parsed.data.model || 'gemini-2.5-flash-preview-tts';
       const voiceName = parsed.data.voice || 'Kore';
       const requestBody = buildGeminiTtsRequestBody(parsed.data.text, voiceName);
+      const streamSupportKey = `${resolved.baseUrl}|${model}`;
 
       // Progressive streaming path: stream raw PCM audio bytes as SSE audio chunks arrive.
-      if (parsed.data.stream) {
+      if (parsed.data.stream && geminiStreamSupportCache.get(streamSupportKey) !== false) {
         const streamRes = await fetch(
           `${resolved.baseUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
           {
@@ -112,6 +117,7 @@ export async function POST(req: Request) {
         );
 
         if (streamRes.ok && streamRes.body) {
+          geminiStreamSupportCache.set(streamSupportKey, true);
           const upstreamReader = streamRes.body.getReader();
           const decoder = new TextDecoder();
           let sseBuffer = '';
@@ -191,13 +197,16 @@ export async function POST(req: Request) {
             headers: {
               'Content-Type': 'audio/L16;codec=pcm;rate=24000',
               'X-Audio-Format': 'pcm-stream',
+              'X-TTS-Latency-Ms': String(Date.now() - startedAt),
               'Cache-Control': 'no-store',
             },
           });
         }
 
-        // Fall back to standard generateContent only if streaming endpoint isn't supported (400/404).
-        if (streamRes.status !== 400 && streamRes.status !== 404) {
+        // Fall back to standard generateContent and remember capability so later chunks skip failed SSE round-trips.
+        if (streamRes.status === 400 || streamRes.status === 404) {
+          geminiStreamSupportCache.set(streamSupportKey, false);
+        } else {
           const text = await streamRes.text().catch(() => '');
           return NextResponse.json(
             {
@@ -252,6 +261,7 @@ export async function POST(req: Request) {
           status: 200,
           headers: {
             'Content-Type': 'audio/wav',
+            'X-TTS-Latency-Ms': String(Date.now() - startedAt),
             'Cache-Control': 'no-store',
           },
         });
@@ -261,6 +271,7 @@ export async function POST(req: Request) {
         status: 200,
         headers: {
           'Content-Type': audioPart.mimeType,
+          'X-TTS-Latency-Ms': String(Date.now() - startedAt),
           'Cache-Control': 'no-store',
         },
       });
@@ -300,6 +311,7 @@ export async function POST(req: Request) {
       status: 200,
       headers: {
         'Content-Type': 'audio/mpeg',
+        'X-TTS-Latency-Ms': String(Date.now() - startedAt),
         'Cache-Control': 'no-store',
       },
     });

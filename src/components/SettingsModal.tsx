@@ -10,6 +10,7 @@ import {
   Mic,
   ShieldCheck,
   Trash2,
+  Volume2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ import type {
   VoiceSettings,
 } from '@/lib/types';
 import { scoreVoiceNaturalness } from '@/hooks/useSpeechSynthesis';
+import { isRawPcmMimeType, wrapPcmAsWav } from '@/lib/voice/audio-utils';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -63,6 +65,11 @@ export function SettingsModal({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [testingVoice, setTestingVoice] = useState(false);
+  const [voiceTestResult, setVoiceTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const copy = messages.settings;
 
@@ -71,6 +78,7 @@ export function SettingsModal({
       setDraftProvider(providerConfig);
       setDraftVoice(voiceSettings);
       setTestResult(null);
+      setVoiceTestResult(null);
     }
   }, [isOpen, providerConfig, voiceSettings]);
 
@@ -153,6 +161,168 @@ export function SettingsModal({
   const handleSave = () => {
     onSave(draftProvider, draftVoice);
     onClose();
+  };
+
+  const handleTestVoiceSpeed = async () => {
+    if (testingVoice) return;
+    setTestingVoice(true);
+    setVoiceTestResult(null);
+
+    const sampleText = "Hi! Thanks for joining today's interview. Let's get started.";
+    const engineLabel =
+      draftVoice.ttsEngine === 'gemini'
+        ? draftVoice.geminiTtsModel || 'gemini-2.5-flash-preview-tts'
+        : draftVoice.ttsEngine === 'cloud'
+          ? draftVoice.cloudTtsModel || 'gpt-4o-mini-tts'
+          : 'Browser Neural';
+
+    const startedAt = performance.now();
+
+    try {
+      if (draftVoice.ttsEngine === 'browser') {
+        if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+          throw new Error(copy.testVoiceFailed);
+        }
+        window.speechSynthesis.cancel();
+        const voices = window.speechSynthesis.getVoices();
+        const chosen = draftVoice.browserVoiceName
+          ? voices.find((v) => v.name === draftVoice.browserVoiceName)
+          : [...voices].sort(
+              (a, b) => scoreVoiceNaturalness(b, 'en-US') - scoreVoiceNaturalness(a, 'en-US')
+            )[0];
+
+        await new Promise<void>((resolve, reject) => {
+          const utterance = new SpeechSynthesisUtterance(sampleText);
+          utterance.lang = chosen?.lang || 'en-US';
+          if (chosen) utterance.voice = chosen;
+          utterance.rate = draftVoice.speechRate || 1.0;
+
+          let settled = false;
+          const fallbackTimer = window.setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          }, 2500);
+
+          utterance.onstart = () => {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(fallbackTimer);
+              resolve();
+            }
+          };
+          utterance.onerror = (ev) => {
+            if (!settled && ev.error !== 'canceled' && ev.error !== 'interrupted') {
+              settled = true;
+              window.clearTimeout(fallbackTimer);
+              reject(new Error(copy.testVoiceFailed));
+            }
+          };
+          window.speechSynthesis.speak(utterance);
+        });
+
+        const elapsedMs = Math.max(10, Math.round(performance.now() - startedAt));
+        setVoiceTestResult({
+          ok: true,
+          message: copy.testVoiceResult(elapsedMs, chosen?.name || engineLabel),
+        });
+        return;
+      }
+
+      const payload =
+        draftVoice.ttsEngine === 'gemini'
+          ? {
+              engine: 'gemini' as const,
+              stream: true,
+              text: sampleText,
+              voice: draftVoice.geminiVoice || 'Kore',
+              model: draftVoice.geminiTtsModel || 'gemini-2.5-flash-preview-tts',
+              geminiBaseUrl: draftVoice.geminiTtsBaseUrl,
+              geminiApiKey: draftVoice.geminiTtsApiKey,
+              fallbackProviderApiKey:
+                draftProvider.provider === 'gemini' ? draftProvider.apiKey : undefined,
+            }
+          : {
+              engine: 'cloud' as const,
+              text: sampleText,
+              voice: draftVoice.cloudVoice || 'alloy',
+              model: draftVoice.cloudTtsModel || 'gpt-4o-mini-tts',
+              speed: draftVoice.speechRate || 1.0,
+              cloudBaseUrl: draftVoice.cloudBaseUrl,
+              cloudApiKey: draftVoice.cloudApiKey,
+              fallbackProviderApiKey:
+                draftProvider.provider === 'openai' ? draftProvider.apiKey : undefined,
+            };
+
+      const res = await fetch('/api/voice/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || copy.testVoiceFailed);
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      let firstByteElapsedMs: number | null = null;
+      let audioBlob: Blob;
+
+      if (res.body) {
+        const reader = res.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let totalLen = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            if (firstByteElapsedMs === null) {
+              firstByteElapsedMs = Math.round(performance.now() - startedAt);
+            }
+            chunks.push(value);
+            totalLen += value.byteLength;
+          }
+        }
+        const merged = new Uint8Array(totalLen);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        if (isRawPcmMimeType(contentType)) {
+          const wav = wrapPcmAsWav(merged, contentType);
+          const wavCopy = new Uint8Array(wav.byteLength);
+          wavCopy.set(wav);
+          audioBlob = new Blob([wavCopy.buffer], { type: 'audio/wav' });
+        } else {
+          audioBlob = new Blob([merged.buffer], { type: contentType || 'audio/mpeg' });
+        }
+      } else {
+        audioBlob = await res.blob();
+        firstByteElapsedMs = Math.round(performance.now() - startedAt);
+      }
+
+      const measuredMs = firstByteElapsedMs ?? Math.round(performance.now() - startedAt);
+      const url = URL.createObjectURL(audioBlob);
+      const audio = new Audio(url);
+      audio.playbackRate = draftVoice.speechRate || 1.0;
+      audio.onended = () => URL.revokeObjectURL(url);
+      audio.onerror = () => URL.revokeObjectURL(url);
+      void audio.play().catch(() => URL.revokeObjectURL(url));
+
+      setVoiceTestResult({
+        ok: true,
+        message: copy.testVoiceResult(measuredMs, engineLabel),
+      });
+    } catch (err) {
+      setVoiceTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : copy.testVoiceFailed,
+      });
+    } finally {
+      setTestingVoice(false);
+    }
   };
 
   const activePreset =
@@ -568,6 +738,39 @@ export function SettingsModal({
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+                <button
+                  type="button"
+                  onClick={() => void handleTestVoiceSpeed()}
+                  disabled={testingVoice}
+                  className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
+                >
+                  {testingVoice ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>{testingVoice ? copy.testingVoice : copy.testVoiceButton}</span>
+                </button>
+
+                {voiceTestResult && (
+                  <div
+                    className={`flex items-center gap-1.5 text-xs ${
+                      voiceTestResult.ok
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {voiceTestResult.ok ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <XCircle className="h-4 w-4 shrink-0" />
+                    )}
+                    <span className="max-w-md break-all">{voiceTestResult.message}</span>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200">
@@ -748,6 +951,11 @@ export function SettingsModal({
                       </div>
                     </div>
                   </div>
+                  {draftVoice.ttsEngine === 'gemini' && (
+                    <p className="rounded-lg bg-indigo-100/70 px-2.5 py-1.5 text-[11px] leading-relaxed text-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-200">
+                      {copy.geminiTtsLatencyTip}
+                    </p>
+                  )}
                 </div>
               )}
 

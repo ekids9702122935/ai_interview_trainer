@@ -4,6 +4,7 @@ import {
   cleanTextForSpeech,
   coalesceSpeakableChunks,
   extractCompleteSentencesFromBuffer,
+  extractEarlyClauseFromBuffer,
   isRawPcmMimeType,
   measureSpokenUnits,
   normalizeForContinuousSpeech,
@@ -103,6 +104,19 @@ describe('audio-utils sentence splitting and streaming extraction', () => {
     expect(step2.sentences).toEqual([
       'Could you tell me about a distributed cache issue?',
     ]);
+  });
+
+  it('flushes long opening sentences at natural clause pauses while skipping tiny greetings', () => {
+    const shortComma = extractEarlyClauseFromBuffer('Hi Alan, ', 0, 52);
+    expect(shortComma.clause).toBeNull();
+
+    const longSentence =
+      'Hi Alan, welcome to your initial screening interview with EmerCom Technologies today, and thank you';
+    const early = extractEarlyClauseFromBuffer(longSentence, 0, 52);
+    expect(early.clause).toBe(
+      'Hi Alan, welcome to your initial screening interview with EmerCom Technologies today,'
+    );
+    expect(early.nextOffset).toBeGreaterThan(20);
   });
 });
 
