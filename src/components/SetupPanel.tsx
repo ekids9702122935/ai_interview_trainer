@@ -11,7 +11,10 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { INTERVIEW_LANGUAGE_OPTIONS } from '@/lib/i18n';
+import {
+  DEFAULT_NATIVE_SUPPORT_LANGUAGE,
+  INTERVIEW_LANGUAGE_OPTIONS,
+} from '@/lib/i18n';
 import type { Messages } from '@/lib/i18n/types';
 import { getSamplePresets } from '@/lib/sample-data';
 import type {
@@ -408,7 +411,9 @@ export function SetupPanel({
                       ...config,
                       nonNativeCoach: {
                         enabled: e.target.checked,
-                        nativeLanguage: config.nonNativeCoach?.nativeLanguage ?? 'zh-CN',
+                        nativeLanguage:
+                          config.nonNativeCoach?.nativeLanguage ??
+                          DEFAULT_NATIVE_SUPPORT_LANGUAGE,
                         autoFeedback: config.nonNativeCoach?.autoFeedback ?? true,
                       },
                     })
@@ -456,7 +461,9 @@ export function SetupPanel({
                         ...config,
                         nonNativeCoach: {
                           enabled: true,
-                          nativeLanguage: config.nonNativeCoach?.nativeLanguage ?? 'zh-CN',
+                          nativeLanguage:
+                            config.nonNativeCoach?.nativeLanguage ??
+                            DEFAULT_NATIVE_SUPPORT_LANGUAGE,
                           autoFeedback: e.target.checked,
                         },
                       })

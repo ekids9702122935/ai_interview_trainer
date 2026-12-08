@@ -8,7 +8,11 @@ import { PhrasebookPanel } from '@/components/PhrasebookPanel';
 import { ReportView } from '@/components/ReportView';
 import { SettingsModal } from '@/components/SettingsModal';
 import { SetupPanel } from '@/components/SetupPanel';
-import { DEFAULT_UI_LOCALE, getMessages } from '@/lib/i18n';
+import {
+  DEFAULT_NATIVE_SUPPORT_LANGUAGE,
+  DEFAULT_UI_LOCALE,
+  getMessages,
+} from '@/lib/i18n';
 import {
   DEFAULT_PROVIDER_CONFIG,
   DEFAULT_VOICE_SETTINGS,
@@ -172,7 +176,8 @@ export default function HomePage() {
         ...prev,
         nonNativeCoach: {
           enabled,
-          nativeLanguage: prev.nonNativeCoach?.nativeLanguage ?? 'zh-CN',
+          nativeLanguage:
+            prev.nonNativeCoach?.nativeLanguage ?? DEFAULT_NATIVE_SUPPORT_LANGUAGE,
           autoFeedback: prev.nonNativeCoach?.autoFeedback ?? true,
         },
       };

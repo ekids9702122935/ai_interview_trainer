@@ -25,7 +25,10 @@ import {
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
 import { useVoiceActivityDetector } from '@/hooks/useVoiceActivityDetector';
-import { INTERVIEW_LANGUAGE_OPTIONS } from '@/lib/i18n';
+import {
+  DEFAULT_NATIVE_SUPPORT_LANGUAGE,
+  INTERVIEW_LANGUAGE_OPTIONS,
+} from '@/lib/i18n';
 import type { Messages } from '@/lib/i18n/types';
 import { parseSseBuffer } from '@/lib/llm/sse-parser';
 import { formatDuration } from '@/lib/text-utils';
@@ -178,7 +181,8 @@ export function InterviewRoom({
 
   const copy = i18n.interview;
   const nonNativeEnabled = Boolean(interviewConfig.nonNativeCoach?.enabled);
-  const nativeLanguage = interviewConfig.nonNativeCoach?.nativeLanguage ?? 'zh-CN';
+  const nativeLanguage =
+    interviewConfig.nonNativeCoach?.nativeLanguage ?? DEFAULT_NATIVE_SUPPORT_LANGUAGE;
 
   useEffect(() => {
     latestMessagesRef.current = messages;

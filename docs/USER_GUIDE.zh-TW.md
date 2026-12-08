@@ -1,6 +1,6 @@
 # AI Interview Trainer 使用與設定指南（繁體中文）
 
-> 語言版本：[繁體中文](./USER_GUIDE.zh-TW.md) | [简体中文](./USER_GUIDE.md) | [專案首頁 (繁體中文)](../README.zh-TW.md) | [README (English)](../README.md)
+> 語言版本：[English](./USER_GUIDE.md) | **繁體中文** | [简体中文](./USER_GUIDE.zh-CN.md) | [README (English)](../README.md) | [專案首頁 (繁體中文)](../README.zh-TW.md)
 
 本指南將帶你從零完成環境準備、雲端大模型與語音設定，並掌握履歷／職缺客製化、**隨時語音打斷（Barge-in）**以及**非母語口說強化練習模式**的完整使用流程。
 
@@ -48,7 +48,7 @@ npm run dev
 
 ### 2.1 切換介面顯示語言（選填）
 頁面右上角地球圖示旁的下拉選單預設顯示 **`English`**：
-- 可隨時切換為 **`English`**、**`简体中文`**、**`繁體中文`** 或 **`日本語`**。
+- 可隨時切換為 **`English`**、**`繁體中文`**、**`简体中文`** 或 **`日本語`**。
 - 介面語言偏好會自動儲存在瀏覽器 `localStorage` 中，**不會影響**模擬面試本身使用的語言。
 
 ### 2.2 設定大模型（二選一）
@@ -129,7 +129,7 @@ npm run dev
 - **`Interview Type`（面試類型）**：技術深度深挖、系統架構設計、行為面試（STAR）、產品與商業分析、綜合能力面試。
 - **`Interviewer Style`（面試官風格）**：溫和引導型、專業嚴謹型、壓力追問型。
 - **`Interview Language`（面試語言）**：支援 9 種語言選項：
-  `English`、`简体中文`、`繁體中文`、`日本語`、`한국어`、`Español`、`Français`、`Deutsch`、`Bilingual (EN + ZH)`。
+  `English`、`繁體中文`、`简体中文`、`日本語`、`한국어`、`Español`、`Français`、`Deutsch`、`Bilingual (EN + ZH)`。
 - **`Planned Rounds`（預計輪次）**：`3 / 5 / 6 / 8 / 12` 輪。
 - **`Job Description (JD)`（目標職位描述）**：建議貼上真實徵才 JD，面試官會自動比對履歷與 JD 缺口展開追問。
 

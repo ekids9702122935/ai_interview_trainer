@@ -11,18 +11,19 @@ import type { InterviewLanguage, UiLocale } from '@/lib/types';
 
 export const DEFAULT_UI_LOCALE: UiLocale = 'en';
 export const DEFAULT_INTERVIEW_LANGUAGE: InterviewLanguage = 'en-US';
+export const DEFAULT_NATIVE_SUPPORT_LANGUAGE: InterviewLanguage = 'zh-TW';
 
 export const UI_LOCALE_OPTIONS: UiLocaleOption[] = [
   { id: 'en', nativeLabel: 'English', dateLocale: 'en-US' },
-  { id: 'zh-CN', nativeLabel: '简体中文', dateLocale: 'zh-CN' },
   { id: 'zh-TW', nativeLabel: '繁體中文', dateLocale: 'zh-TW' },
+  { id: 'zh-CN', nativeLabel: '简体中文', dateLocale: 'zh-CN' },
   { id: 'ja', nativeLabel: '日本語', dateLocale: 'ja-JP' },
 ];
 
 export const INTERVIEW_LANGUAGE_OPTIONS: InterviewLanguage[] = [
   'en-US',
-  'zh-CN',
   'zh-TW',
+  'zh-CN',
   'ja-JP',
   'ko-KR',
   'es-ES',

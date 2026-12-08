@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_INTERVIEW_LANGUAGE,
+  DEFAULT_NATIVE_SUPPORT_LANGUAGE,
   DEFAULT_UI_LOCALE,
   getMessages,
   INTERVIEW_LANGUAGE_META,
@@ -13,13 +14,29 @@ import { buildInterviewerSystemPrompt } from '@/lib/prompts/interview';
 import { getSamplePresets } from '@/lib/sample-data';
 import type { InterviewConfig, UiLocale } from '@/lib/types';
 
-describe('i18n defaults and normalization', () => {
-  it('defaults UI locale to English and interview language to en-US', () => {
+describe('i18n defaults and priority ordering', () => {
+  it('defaults to English UI/interview and Traditional Chinese native support', () => {
     expect(DEFAULT_UI_LOCALE).toBe('en');
     expect(DEFAULT_INTERVIEW_LANGUAGE).toBe('en-US');
+    expect(DEFAULT_NATIVE_SUPPORT_LANGUAGE).toBe('zh-TW');
     expect(normalizeUiLocale(undefined)).toBe('en');
     expect(normalizeUiLocale('unknown')).toBe('en');
     expect(normalizeInterviewLanguage(undefined)).toBe('en-US');
+  });
+
+  it('orders languages as English -> Traditional Chinese -> Simplified Chinese -> others', () => {
+    expect(UI_LOCALE_OPTIONS.map((item) => item.id)).toEqual([
+      'en',
+      'zh-TW',
+      'zh-CN',
+      'ja',
+    ]);
+    expect(INTERVIEW_LANGUAGE_OPTIONS.slice(0, 4)).toEqual([
+      'en-US',
+      'zh-TW',
+      'zh-CN',
+      'ja-JP',
+    ]);
   });
 
   it('migrates legacy bilingual value to bilingual-en-zh', () => {
@@ -77,13 +94,16 @@ describe('multilingual interview prompts and presets', () => {
     expect(enPrompt).toContain('professional English');
   });
 
-  it('returns English presets by default and localized presets for zh-CN', () => {
+  it('returns English presets by default and full Traditional Chinese presets for zh-TW', () => {
     const enPresets = getSamplePresets('en');
     expect(enPresets[0].config.language).toBe('en-US');
     expect(enPresets[0].config.targetRole).toBe('Senior Frontend Engineer');
 
-    const zhPresets = getSamplePresets('zh-CN');
-    expect(zhPresets[0].config.language).toBe('zh-CN');
-    expect(zhPresets[0].config.targetRole).toBe('高级前端工程师');
+    const twPresets = getSamplePresets('zh-TW');
+    expect(twPresets[0].config.language).toBe('zh-TW');
+    expect(twPresets[0].config.targetRole).toBe('資深前端工程師');
+    expect(twPresets[0].config.resumeText).toContain('技術棧');
+    expect(twPresets[0].config.resumeText).not.toContain('技术栈');
+    expect(twPresets[0].config.jobDescription).toContain('工作職責');
   });
 });

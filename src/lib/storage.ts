@@ -1,4 +1,5 @@
 import {
+  DEFAULT_NATIVE_SUPPORT_LANGUAGE,
   DEFAULT_UI_LOCALE,
   normalizeInterviewLanguage,
   normalizeUiLocale,
@@ -31,7 +32,7 @@ const KEYS = {
 
 const DEFAULT_NON_NATIVE_COACH: NonNativeCoachConfig = {
   enabled: false,
-  nativeLanguage: 'zh-CN',
+  nativeLanguage: DEFAULT_NATIVE_SUPPORT_LANGUAGE,
   autoFeedback: true,
 };
 

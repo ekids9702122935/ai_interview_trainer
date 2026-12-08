@@ -3,15 +3,15 @@
 An open-source AI mock interviewer web application supporting **resume & job-description customization**, **text + voice interaction**, **multilingual UI and interview language switching**, and **multiple cloud LLM providers** (MIT Licensed).
 
 > 🌐 **Documentation Languages**: **English** | [繁體中文](./README.zh-TW.md)
-> 📘 **User Guides / 使用指南**: [繁體中文使用與設定指南](./docs/USER_GUIDE.zh-TW.md) | [简体中文使用与配置指南](./docs/USER_GUIDE.md)
+> 📘 **User Guides / 使用指南**: [English](./docs/USER_GUIDE.md) | [繁體中文](./docs/USER_GUIDE.zh-TW.md) | [简体中文](./docs/USER_GUIDE.zh-CN.md)
 
 ---
 
 ## Features
 
 - **Resume & JD Tailoring**: Upload `.pdf`, `.md`, or `.txt` resumes (pure-JS PDF parsing via `unpdf`, no native binaries) or paste text directly. Customize target role, company, seniority level, interview type, interviewer style, planned rounds, and interview language.
-- **English-Default UI with Live Language Switching**: Ships in **English** by default with an instant header switcher for **English**, **简体中文**, **繁體中文**, and **日本語**.
-- **Selectable & Live-Switchable Interview Language**: Conduct interviews in **English**, **简体中文**, **繁體中文**, **日本語**, **한국어**, **Español**, **Français**, **Deutsch**, or **Bilingual (EN + ZH)** — configurable both during setup and **mid-interview** from the Interview Room toolbar.
+- **English-Default UI with Live Language Switching**: Ships in **English** by default with an instant header switcher for **English**, **繁體中文**, **简体中文**, and **日本語**.
+- **Selectable & Live-Switchable Interview Language**: Conduct interviews in **English**, **繁體中文**, **简体中文**, **日本語**, **한국어**, **Español**, **Français**, **Deutsch**, or **Bilingual (EN + ZH)** — configurable both during setup and **mid-interview** from the Interview Room toolbar.
 - **Text + Voice Multimodal UX with Anytime Barge-In**:
   - Built-in **Web Speech API** (`SpeechRecognition` + `speechSynthesis`) works out of the box at zero extra cost with any LLM provider.
   - **Anytime Interruption (Barge-In)**: Click **Interrupt & Speak**, click the mic, press `Esc`, or enable optional hands-free Voice Activity Detection (headphones recommended) to interrupt AI speech or active streaming mid-turn and immediately speak.
@@ -68,7 +68,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in desktop **Chrome** or **Edge** for built-in Web Speech API support. For a complete walkthrough of model setup, voice barge-in, and Non-Native Practice Mode, read the [User Guide (繁體中文)](./docs/USER_GUIDE.zh-TW.md) or [User Guide (简体中文)](./docs/USER_GUIDE.md).
+Open [http://localhost:3000](http://localhost:3000) in desktop **Chrome** or **Edge** for built-in Web Speech API support. For a complete walkthrough of model setup, voice barge-in, and Non-Native Practice Mode, read the [User Guide (English)](./docs/USER_GUIDE.md), [繁體中文指南](./docs/USER_GUIDE.zh-TW.md), or [简体中文指南](./docs/USER_GUIDE.zh-CN.md).
 
 ---
 

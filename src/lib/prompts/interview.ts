@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  DEFAULT_NATIVE_SUPPORT_LANGUAGE,
   INTERVIEW_LANGUAGE_META,
   normalizeInterviewLanguage,
 } from '@/lib/i18n';
@@ -170,7 +171,7 @@ export function buildLanguageCoachPrompt(
 ): string {
   const targetLang = normalizeInterviewLanguage(config.language);
   const nativeLang = normalizeInterviewLanguage(
-    config.nonNativeCoach?.nativeLanguage ?? 'zh-CN'
+    config.nonNativeCoach?.nativeLanguage ?? DEFAULT_NATIVE_SUPPORT_LANGUAGE
   );
 
   return `You are an expert spoken interview communication coach helping a non-native candidate practicing a "${config.targetRole}" interview in ${LANGUAGE_DISPLAY_NAMES[targetLang]}.
@@ -246,7 +247,7 @@ export function buildExpressHelperPrompt(
 ): string {
   const targetLang = normalizeInterviewLanguage(config.language);
   const nativeLang = normalizeInterviewLanguage(
-    config.nonNativeCoach?.nativeLanguage ?? 'zh-CN'
+    config.nonNativeCoach?.nativeLanguage ?? DEFAULT_NATIVE_SUPPORT_LANGUAGE
   );
 
   return `You are a bilingual live interview phrasing coach for a candidate interviewing for "${config.targetRole}" in ${LANGUAGE_DISPLAY_NAMES[targetLang]} (native language: ${LANGUAGE_DISPLAY_NAMES[nativeLang]}).
@@ -387,7 +388,7 @@ export function buildEvaluationPrompt(config: InterviewConfig, messages: ChatMes
 
   const nonNativeEnabled = Boolean(config.nonNativeCoach?.enabled);
   const nativeLang = normalizeInterviewLanguage(
-    config.nonNativeCoach?.nativeLanguage ?? 'zh-CN'
+    config.nonNativeCoach?.nativeLanguage ?? DEFAULT_NATIVE_SUPPORT_LANGUAGE
   );
   const languageCoachingSchemaHint = nonNativeEnabled
     ? `,
