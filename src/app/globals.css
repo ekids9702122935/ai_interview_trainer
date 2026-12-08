@@ -33,3 +33,119 @@
 ::-webkit-scrollbar-thumb:hover {
   @apply bg-slate-400 dark:bg-slate-600;
 }
+
+@keyframes avatar-breathe {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes avatar-blink {
+  0%,
+  90%,
+  100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes avatar-talk {
+  0% {
+    transform: scaleY(0.38) scaleX(0.96);
+  }
+  50% {
+    transform: scaleY(1.12) scaleX(1.03);
+  }
+  100% {
+    transform: scaleY(0.55) scaleX(0.98);
+  }
+}
+
+@keyframes avatar-nod {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0px);
+  }
+  30% {
+    transform: rotate(1.6deg) translateY(1.2px);
+  }
+  65% {
+    transform: rotate(-0.6deg) translateY(0px);
+  }
+}
+
+@keyframes avatar-sway {
+  0%,
+  100% {
+    transform: rotate(-0.8deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(1.1deg) translateY(-1.5px);
+  }
+}
+
+@keyframes avatar-ring-pulse {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.09);
+    opacity: 0.15;
+  }
+  100% {
+    transform: scale(1.13);
+    opacity: 0;
+  }
+}
+
+.avatar-breathe {
+  animation: avatar-breathe 4.2s ease-in-out infinite;
+}
+
+.avatar-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: avatar-blink 4.8s ease-in-out infinite;
+}
+
+.avatar-talk {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: avatar-talk 0.34s ease-in-out infinite alternate;
+}
+
+.avatar-nod {
+  transform-box: fill-box;
+  transform-origin: 50% 75%;
+  animation: avatar-nod 3.2s ease-in-out infinite;
+}
+
+.avatar-sway {
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
+  animation: avatar-sway 2.6s ease-in-out infinite;
+}
+
+.avatar-ring-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: avatar-ring-pulse 1.6s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-breathe,
+  .avatar-blink,
+  .avatar-talk,
+  .avatar-nod,
+  .avatar-sway,
+  .avatar-ring-pulse {
+    animation: none !important;
+  }
+}

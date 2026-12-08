@@ -116,6 +116,12 @@ On the **`Setup`** screen:
 
 ## 5. Step 4: Live Interview Room Guide
 
+### 5.0 Video-Call Interview Studio & Live Presence
+- **Animated Stage Personas**: Each interview stage displays a live video-call viewport featuring a distinct animated interviewer persona (`Elena Vance` for HR, `Maya Chen` for Technical, `Marcus Reid` for System Design, `David Park` for Hiring Manager, `Victoria Grant` for Executive, etc.) with breathing, blinking, attentive listening nods, thinking cues, and rate-synced speaking animations.
+- **Stage Join Transitions & Call SFX**: Entering the room or clicking **`Next Stage`** triggers a realistic room-joining transition and a soft synthesized call chime (toggleable via **`SFX On/Off`**).
+- **Live Closed Captions (`CC On/Off`) & Self-View Camera (`Camera On/Off`)**: Toggle live subtitle captions below the video feed, and optionally enable your own mirrored webcam Picture-in-Picture (strictly opt-in; never forced).
+- **Answer Pacing Timer**: Tracks your live spoken/typed response time with color-coded pacing (`Great pace <90s`, `Start wrapping up` at 90–150s, `Getting long` >150s) alongside stage-specific presence tips. Click **`Hide Video`** in the toolbar anytime to collapse back to a transcript-only view.
+
 ### 5.1 Anytime Barge-In (Interrupting the AI)
 Whenever the interviewer is speaking or streaming text, you can interrupt immediately in 4 ways:
 - Click the red **`Interrupt & Speak`** button on the status strip.

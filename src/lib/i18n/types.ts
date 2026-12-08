@@ -269,6 +269,34 @@ export interface Messages {
       cloudTtsFailed: string;
       audioPlayFailed: string;
     };
+    videoStage: {
+      toggleShow: string;
+      toggleHide: string;
+      liveBadge: string;
+      hdBadge: string;
+      joiningRoom: (name: string) => string;
+      stateSpeaking: string;
+      stateSynthesizing: string;
+      stateThinking: string;
+      stateListening: string;
+      stateIdle: string;
+      captionsOn: string;
+      captionsOff: string;
+      cameraOn: string;
+      cameraOff: string;
+      cameraDenied: string;
+      sfxOn: string;
+      sfxOff: string;
+      youLabel: string;
+      camOffLabel: string;
+      answerTimerLabel: string;
+      pacingIdle: string;
+      pacingConcise: string;
+      pacingWrapUp: string;
+      pacingLong: string;
+      personaRoles: Record<InterviewType, string>;
+      stageTips: Record<InterviewType, string>;
+    };
   };
   report: {
     title: string;

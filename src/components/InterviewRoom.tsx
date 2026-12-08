@@ -23,10 +23,13 @@ import {
   Sparkles,
   Square,
   User,
+  Video,
+  VideoOff,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { InterviewerVideoStage } from '@/components/InterviewerVideoStage';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
 import { useVoiceActivityDetector } from '@/hooks/useVoiceActivityDetector';
@@ -37,6 +40,10 @@ import {
 import type { Messages } from '@/lib/i18n/types';
 import { parseSseBuffer } from '@/lib/llm/sse-parser';
 import {
+  type InterviewerAvatarState,
+  getInterviewerPersona,
+} from '@/lib/interview/personas';
+import {
   STAGE_DEFAULT_VOICES,
   getEffectiveStages,
 } from '@/lib/interview/stages';
@@ -46,6 +53,7 @@ import {
   measureSpokenUnits,
   normalizeForContinuousSpeech,
 } from '@/lib/voice/audio-utils';
+import { playCallSound } from '@/lib/voice/call-sfx';
 import { analyzeCandidateInputLanguage } from '@/lib/voice/language-detect';
 import type {
   ChatMessage,
@@ -185,6 +193,11 @@ export function InterviewRoom({
   const [expressResult, setExpressResult] = useState<ExpressHelperResult | null>(null);
   const [expressError, setExpressError] = useState<string | null>(null);
 
+  const [showVideoStage, setShowVideoStage] = useState(true);
+  const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [isJoiningStage, setIsJoiningStage] = useState(false);
+  const [turnAnswerSeconds, setTurnAnswerSeconds] = useState(0);
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -195,6 +208,9 @@ export function InterviewRoom({
   const streamCommittedRef = useRef(false);
   const streamRunIdRef = useRef(0);
   const pendingSttMetaRef = useRef<SpeechTranscriptMeta | undefined>(undefined);
+  const joiningTimeoutRef = useRef<number | null>(null);
+  const sfxEnabledRef = useRef(sfxEnabled);
+  const prevListeningRef = useRef(false);
 
   const copy = i18n.interview;
   const nonNativeEnabled = Boolean(interviewConfig.nonNativeCoach?.enabled);
@@ -218,6 +234,32 @@ export function InterviewRoom({
   useEffect(() => {
     inputTextRef.current = inputText;
   }, [inputText]);
+
+  useEffect(() => {
+    sfxEnabledRef.current = sfxEnabled;
+  }, [sfxEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (joiningTimeoutRef.current !== null) {
+        window.clearTimeout(joiningTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const triggerJoiningTransition = useCallback((kind: 'join' | 'stage') => {
+    setIsJoiningStage(true);
+    if (sfxEnabledRef.current) {
+      playCallSound(kind);
+    }
+    if (joiningTimeoutRef.current !== null) {
+      window.clearTimeout(joiningTimeoutRef.current);
+    }
+    joiningTimeoutRef.current = window.setTimeout(() => {
+      setIsJoiningStage(false);
+      joiningTimeoutRef.current = null;
+    }, 750);
+  }, []);
 
   const fallbackVoiceKey =
     providerConfig.provider === 'openai' ? providerConfig.apiKey : undefined;
@@ -359,6 +401,7 @@ export function InterviewRoom({
 
       setIsStreaming(true);
       setStreamingContent('');
+      setTurnAnswerSeconds(0);
       setChatError(null);
 
       let accumulated = '';
@@ -541,6 +584,7 @@ export function InterviewRoom({
 
       setHintText(null);
       setInputText('');
+      setTurnAnswerSeconds(0);
 
       const lastInterviewerQuestion =
         [...baseHistory].reverse().find((m) => m.role === 'interviewer')?.content ?? '';
@@ -678,6 +722,7 @@ export function InterviewRoom({
   useEffect(() => {
     if (latestMessagesRef.current.length === 0 && !hasAutoStartedRef.current) {
       hasAutoStartedRef.current = true;
+      triggerJoiningTransition('join');
       void requestNextTurnRef.current([]);
     }
     return () => {
@@ -686,7 +731,40 @@ export function InterviewRoom({
       }
       abortRef.current?.abort();
     };
-  }, []);
+  }, [triggerJoiningTransition]);
+
+  useEffect(() => {
+    const justStartedListening = !prevListeningRef.current && stt.isListening;
+    prevListeningRef.current = stt.isListening;
+    if (justStartedListening && voiceSettings.handsFreeMode && sfxEnabledRef.current) {
+      playCallSound('mic-open');
+    }
+  }, [stt.isListening, voiceSettings.handsFreeMode]);
+
+  useEffect(() => {
+    const hasTypedDraft = inputText.trim().length > 0;
+    const isAnsweringNow =
+      (stt.isListening || hasTypedDraft) &&
+      !isStreaming &&
+      !tts.isSpeaking &&
+      !tts.isSynthesizing &&
+      !isEvaluating;
+
+    if (!isAnsweringNow) return;
+
+    const timer = window.setInterval(() => {
+      setTurnAnswerSeconds((prev) => prev + 1);
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [
+    inputText,
+    isEvaluating,
+    isStreaming,
+    stt.isListening,
+    tts.isSpeaking,
+    tts.isSynthesizing,
+  ]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -853,9 +931,11 @@ export function InterviewRoom({
     const baseHistory = commitPartialInterviewerMessage() ?? latestMessagesRef.current;
     setHintText(null);
     setChatError(null);
+    setTurnAnswerSeconds(0);
     const nextIdx = safeStageIndex + 1;
     activeStageIndexRef.current = nextIdx;
     setActiveStageIndex(nextIdx);
+    triggerJoiningTransition('stage');
     void requestNextInterviewerTurn(baseHistory, nextIdx);
   };
 
@@ -883,8 +963,31 @@ export function InterviewRoom({
             ? copy.statusTranscribing
             : copy.statusIdle;
 
+  const activePersona = getInterviewerPersona(activeStage.type);
+  const avatarState: InterviewerAvatarState = isJoiningStage
+    ? 'joining'
+    : tts.isSpeaking
+      ? 'speaking'
+      : tts.isSynthesizing
+        ? 'synthesizing'
+        : isStreaming
+          ? 'thinking'
+          : stt.isListening
+            ? 'listening'
+            : 'idle';
+
+  const latestInterviewerText =
+    [...messages].reverse().find((m) => m.role === 'interviewer')?.content ?? '';
+  const liveCaptionText = streamingContent.trim()
+    ? streamingContent
+    : latestInterviewerText;
+
   return (
-    <div className="mx-auto flex h-[calc(100vh-76px)] max-w-5xl flex-col px-4 py-4 sm:px-6">
+    <div
+      className={`mx-auto flex h-[calc(100vh-76px)] flex-col px-4 py-4 sm:px-6 ${
+        showVideoStage ? 'max-w-7xl' : 'max-w-5xl'
+      }`}
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1050,6 +1153,25 @@ export function InterviewRoom({
 
           <button
             type="button"
+            onClick={() => setShowVideoStage((prev) => !prev)}
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              showVideoStage
+                ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            }`}
+          >
+            {showVideoStage ? (
+              <Video className="h-3.5 w-3.5" />
+            ) : (
+              <VideoOff className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {showVideoStage ? copy.videoStage.toggleHide : copy.videoStage.toggleShow}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleFetchHint}
             disabled={loadingHint || isStreaming || messages.length === 0}
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -1190,6 +1312,40 @@ export function InterviewRoom({
         </div>
       </div>
 
+      {/* Main Studio Body: Optional Video Call Stage + Transcript & Composer */}
+      <div
+        className={
+          showVideoStage
+            ? 'flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-12 lg:gap-4'
+            : 'flex min-h-0 flex-1 flex-col'
+        }
+      >
+        {showVideoStage && (
+          <div className="shrink-0 lg:col-span-5 lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:pr-0.5">
+            <InterviewerVideoStage
+              interviewType={activeStage.type}
+              company={interviewConfig.company}
+              targetRole={interviewConfig.targetRole}
+              stageIndex={safeStageIndex}
+              totalStages={effectiveStages.length}
+              elapsedSeconds={elapsedSeconds}
+              turnAnswerSeconds={turnAnswerSeconds}
+              avatarState={avatarState}
+              speechRate={voiceSettings.speechRate}
+              liveCaptionText={liveCaptionText}
+              isMicActive={stt.isListening}
+              sfxEnabled={sfxEnabled}
+              onToggleSfx={() => setSfxEnabled((prev) => !prev)}
+              i18n={i18n}
+            />
+          </div>
+        )}
+
+        <div
+          className={`flex min-h-0 flex-1 flex-col ${
+            showVideoStage ? 'lg:col-span-7' : ''
+          }`}
+        >
       {/* Transcript viewport */}
       <div className="flex-1 space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
         {messages.map((msg, idx) => {
@@ -1207,6 +1363,7 @@ export function InterviewRoom({
                   .find((m) => m.role === 'interviewer')?.content ?? ''
               : '';
           const prevStageIdx = idx > 0 ? messages[idx - 1]?.stageIndex : undefined;
+          const msgPersona = getInterviewerPersona(msg.stageType ?? activeStage.type);
           const showStageBanner =
             effectiveStages.length > 1 &&
             msg.stageType &&
@@ -1244,7 +1401,9 @@ export function InterviewRoom({
                 >
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-3 text-[11px] opacity-80">
                     <span className="font-medium">
-                      {isInterviewer ? copy.speakerInterviewer : copy.speakerCandidate}
+                      {isInterviewer
+                        ? `${msgPersona.name} · ${copy.speakerInterviewer}`
+                        : copy.speakerCandidate}
                     </span>
 
                     {isInterviewer && (
@@ -1674,7 +1833,7 @@ export function InterviewRoom({
             </div>
             <div className="max-w-[85%] rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-100 sm:max-w-[78%]">
               <div className="mb-1 text-[11px] font-medium opacity-75">
-                {copy.speakerInterviewer}
+                {`${activePersona.name} · ${copy.speakerInterviewer}`}
               </div>
               {streamingContent ? (
                 <FormattedMessageText text={streamingContent} />
@@ -1939,6 +2098,8 @@ export function InterviewRoom({
           <Send className="h-4 w-4" />
           <span className="hidden sm:inline">{copy.send}</span>
         </button>
+      </div>
+        </div>
       </div>
     </div>
   );
