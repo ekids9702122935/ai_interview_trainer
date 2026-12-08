@@ -5,6 +5,7 @@ import {
   coalesceSpeakableChunks,
   extractCompleteSentencesFromBuffer,
   isRawPcmMimeType,
+  normalizeForContinuousSpeech,
   parsePcmMimeType,
   splitIntoSpeakableSentences,
   trimPcmSilence,
@@ -158,11 +159,23 @@ describe('trimPcmSilence & coalesceSpeakableChunks', () => {
         'Tell me about your microservice caching work.',
         'How did you prevent thundering herds?',
       ],
-      340
+      650
     );
     expect(coalesced).toEqual([
       'Thanks for joining. Tell me about your microservice caching work. How did you prevent thundering herds?',
     ]);
+  });
+
+  it('normalizes greeting-to-question paragraph breaks into single-take continuous speech', () => {
+    const sample =
+      "Hi Alan, thanks for joining me today—it's great to meet you!\n\nLooking at your background at UCare, you've handled a nice blend of Zephyr RTOS firmware and hands-on PCB design for production. To kick things off, could you walk me through a specific hardware or firmware trade-off you had to make on one of your BLE sensing products to ensure high reliability in mass production?";
+
+    const continuous = normalizeForContinuousSpeech(sample);
+    expect(continuous).not.toContain('\n');
+    expect(continuous).toContain("it's great to meet you! Looking at your background at UCare");
+
+    const coalesced = coalesceSpeakableChunks(splitIntoSpeakableSentences(continuous), 650);
+    expect(coalesced).toHaveLength(1);
   });
 });
 

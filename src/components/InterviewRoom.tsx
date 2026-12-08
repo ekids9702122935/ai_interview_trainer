@@ -327,8 +327,8 @@ export function InterviewRoom({
       const msgId = `ai-${Date.now()}`;
       let spokenOffset = 0;
       let streamingVoiceStarted = false;
-      let hasFlushedFirstSentence = false;
-      let pendingNeuralChunk = '';
+      let hasFlushedFirstBrowserChunk = false;
+      let pendingBrowserChunk = '';
 
       try {
         const candidateCount = history.filter((m) => m.role === 'candidate').length;
@@ -381,7 +381,11 @@ export function InterviewRoom({
               accumulatedStreamRef.current = accumulated;
               setStreamingContent(accumulated);
 
-              if (voiceSettings.autoSpeak && !controller.signal.aborted) {
+              if (
+                voiceSettings.autoSpeak &&
+                voiceSettings.ttsEngine === 'browser' &&
+                !controller.signal.aborted
+              ) {
                 if (!streamingVoiceStarted) {
                   streamingVoiceStarted = true;
                   tts.beginStreamingSpeech(msgId);
@@ -392,24 +396,18 @@ export function InterviewRoom({
                 );
                 if (sentences.length > 0) {
                   spokenOffset = nextOffset;
-                  if (voiceSettings.ttsEngine === 'browser') {
-                    for (const sentence of sentences) {
-                      tts.enqueueStreamingSentence(sentence);
-                    }
-                  } else {
-                    for (const sentence of sentences) {
-                      if (!hasFlushedFirstSentence) {
-                        hasFlushedFirstSentence = true;
-                        tts.enqueueStreamingSentence(sentence);
-                      } else {
-                        pendingNeuralChunk = pendingNeuralChunk
-                          ? `${pendingNeuralChunk} ${sentence}`
-                          : sentence;
-                        if (pendingNeuralChunk.length >= 320) {
-                          tts.enqueueStreamingSentence(pendingNeuralChunk);
-                          pendingNeuralChunk = '';
-                        }
+                  for (const sentence of sentences) {
+                    if (!hasFlushedFirstBrowserChunk) {
+                      pendingBrowserChunk = pendingBrowserChunk
+                        ? `${pendingBrowserChunk} ${sentence}`
+                        : sentence;
+                      if (pendingBrowserChunk.length >= 120) {
+                        hasFlushedFirstBrowserChunk = true;
+                        tts.enqueueStreamingSentence(pendingBrowserChunk);
+                        pendingBrowserChunk = '';
                       }
+                    } else {
+                      tts.enqueueStreamingSentence(sentence);
                     }
                   }
                 }
@@ -433,7 +431,7 @@ export function InterviewRoom({
 
           if (voiceSettings.autoSpeak) {
             const remainingTail = accumulated.slice(spokenOffset).trim();
-            const finalMerged = [pendingNeuralChunk, remainingTail]
+            const finalMerged = [pendingBrowserChunk, remainingTail]
               .filter(Boolean)
               .join(' ')
               .trim();

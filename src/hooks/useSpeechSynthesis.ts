@@ -10,6 +10,7 @@ import type { InterviewLanguage, TtsEngine } from '@/lib/types';
 import {
   cleanTextForSpeech,
   coalesceSpeakableChunks,
+  normalizeForContinuousSpeech,
   splitIntoSpeakableSentences,
 } from '@/lib/voice/audio-utils';
 
@@ -688,13 +689,20 @@ export function useSpeechSynthesis({
       stop();
       setError(null);
 
-      const rawSentences = splitIntoSpeakableSentences(rawText);
-      if (rawSentences.length === 0) return;
+      let chunks: string[];
+      if (engineRef.current === 'browser') {
+        const rawSentences = splitIntoSpeakableSentences(rawText);
+        chunks = coalesceSpeakableChunks(rawSentences, 260);
+      } else {
+        const continuous = normalizeForContinuousSpeech(rawText);
+        if (!continuous) return;
+        chunks =
+          continuous.length <= 650
+            ? [continuous]
+            : coalesceSpeakableChunks(splitIntoSpeakableSentences(continuous), 650);
+      }
 
-      const chunks =
-        engineRef.current === 'browser'
-          ? rawSentences
-          : coalesceSpeakableChunks(rawSentences, 340);
+      if (chunks.length === 0) return;
 
       const sessionId = sessionIdRef.current;
       streamCompletedRef.current = true;
@@ -706,9 +714,13 @@ export function useSpeechSynthesis({
         languageOverride: options?.languageOverride,
       }));
 
+      if (chunks.length > 1 && engineRef.current !== 'browser') {
+        prefetchAhead(sessionId, 2);
+      }
+
       await drainQueueRef.current(sessionId);
     },
-    [stop]
+    [prefetchAhead, stop]
   );
 
   const beginStreamingSpeech = useCallback(

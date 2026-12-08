@@ -134,10 +134,33 @@ export function trimPcmSilence(
 }
 
 /**
+ * Normalizes cleaned speech text so paragraph line breaks flow smoothly
+ * without causing neural TTS engines to insert unnatural multi-second pauses.
+ */
+export function normalizeForContinuousSpeech(text: string): string {
+  const cleaned = cleanTextForSpeech(text);
+  if (!cleaned) return '';
+
+  const lines = cleaned
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) return '';
+
+  return lines
+    .map((line, idx) => {
+      if (idx === lines.length - 1) return line;
+      return /[.!?。！？;；,，:—\-]$/.test(line) ? line : `${line}.`;
+    })
+    .join(' ');
+}
+
+/**
  * Groups consecutive speakable sentences into natural paragraph-sized chunks
  * so neural TTS generates continuous speech with fewer inter-sentence gaps.
  */
-export function coalesceSpeakableChunks(sentences: string[], maxChars = 340): string[] {
+export function coalesceSpeakableChunks(sentences: string[], maxChars = 650): string[] {
   const merged: string[] = [];
   for (const raw of sentences) {
     const piece = raw.trim();
