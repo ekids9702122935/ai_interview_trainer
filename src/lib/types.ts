@@ -13,7 +13,7 @@ export interface ProviderConfig {
 export type ServerProviderStatus = Record<LlmProviderId, boolean>;
 
 export type SttEngine = 'browser' | 'cloud';
-export type TtsEngine = 'browser' | 'cloud';
+export type TtsEngine = 'browser' | 'gemini' | 'cloud';
 
 export interface VoiceSettings {
   autoSpeak: boolean;
@@ -22,7 +22,13 @@ export interface VoiceSettings {
   speechRate: number;
   browserVoiceName?: string;
   autoSendOnSilence: boolean;
+  handsFreeMode: boolean;
+  silenceTimeoutMs: number;
   bargeInEnabled: boolean;
+  geminiVoice?: string;
+  geminiTtsModel?: string;
+  geminiTtsBaseUrl?: string;
+  geminiTtsApiKey?: string;
   cloudVoice?: string;
   cloudBaseUrl?: string;
   cloudApiKey?: string;

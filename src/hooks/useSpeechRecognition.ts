@@ -53,6 +53,7 @@ export interface UseSpeechRecognitionOptions {
   engine: SttEngine;
   language: InterviewLanguage;
   autoSendOnSilence: boolean;
+  silenceTimeoutMs?: number;
   errorMessages: Messages['interview']['voiceErrors'];
   cloudSettings?: {
     baseUrl?: string;
@@ -68,6 +69,7 @@ export function useSpeechRecognition({
   engine,
   language,
   autoSendOnSilence,
+  silenceTimeoutMs = 2500,
   errorMessages,
   cloudSettings,
   onFinalTranscript,
@@ -89,6 +91,7 @@ export function useSpeechRecognition({
   const onFinalRef = useRef(onFinalTranscript);
   const onAutoSendRef = useRef(onAutoSend);
   const autoSendRef = useRef(autoSendOnSilence);
+  const silenceTimeoutMsRef = useRef(Math.max(800, Math.min(8000, silenceTimeoutMs)));
   const cloudSettingsRef = useRef(cloudSettings);
   const errorMessagesRef = useRef(errorMessages);
 
@@ -103,6 +106,10 @@ export function useSpeechRecognition({
   useEffect(() => {
     autoSendRef.current = autoSendOnSilence;
   }, [autoSendOnSilence]);
+
+  useEffect(() => {
+    silenceTimeoutMsRef.current = Math.max(800, Math.min(8000, silenceTimeoutMs));
+  }, [silenceTimeoutMs]);
 
   useEffect(() => {
     cloudSettingsRef.current = cloudSettings;
@@ -207,12 +214,14 @@ export function useSpeechRecognition({
         }
         setInterimTranscript(interim);
 
-        if (autoSendRef.current && hasFinalInTurnRef.current) {
+        if (autoSendRef.current && (hasFinalInTurnRef.current || interim.trim())) {
           clearSilenceTimer();
-          silenceTimerRef.current = window.setTimeout(() => {
-            stopListening();
-            onAutoSendRef.current?.();
-          }, 1800);
+          if (hasFinalInTurnRef.current && !interim.trim()) {
+            silenceTimerRef.current = window.setTimeout(() => {
+              stopListening();
+              onAutoSendRef.current?.();
+            }, silenceTimeoutMsRef.current);
+          }
         }
       };
 

@@ -111,3 +111,34 @@ export function resolveVoiceCloudConfig(params: {
     apiKey,
   };
 }
+
+export function resolveGeminiTtsConfig(params: {
+  geminiBaseUrl?: string;
+  geminiApiKey?: string;
+  fallbackProviderApiKey?: string;
+}): { baseUrl: string; apiKey: string } {
+  const rawBaseUrl =
+    params.geminiBaseUrl?.trim() || 'https://generativelanguage.googleapis.com/v1beta';
+  const urlCheck = validateRemoteHttpsUrl(rawBaseUrl);
+  if (!urlCheck.ok) {
+    throw new ProviderConfigurationError(urlCheck.error, 400);
+  }
+
+  const apiKey =
+    params.geminiApiKey?.trim() ||
+    params.fallbackProviderApiKey?.trim() ||
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.GOOGLE_API_KEY?.trim();
+
+  if (!apiKey) {
+    throw new ProviderConfigurationError(
+      'Missing Gemini API key for Neural Voice. Enter a Gemini key in Voice Settings or configure your Gemini provider.',
+      400
+    );
+  }
+
+  return {
+    baseUrl: urlCheck.url,
+    apiKey,
+  };
+}

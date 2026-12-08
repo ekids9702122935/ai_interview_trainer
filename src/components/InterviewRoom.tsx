@@ -14,6 +14,9 @@ import {
   Loader2,
   Mic,
   MicOff,
+  Minus,
+  PhoneCall,
+  Plus,
   Send,
   Sparkles,
   Square,
@@ -32,6 +35,7 @@ import {
 import type { Messages } from '@/lib/i18n/types';
 import { parseSseBuffer } from '@/lib/llm/sse-parser';
 import { formatDuration } from '@/lib/text-utils';
+import { extractCompleteSentencesFromBuffer } from '@/lib/voice/audio-utils';
 import type {
   ChatMessage,
   ExpressHelperResult,
@@ -194,6 +198,10 @@ export function InterviewRoom({
 
   const fallbackVoiceKey =
     providerConfig.provider === 'openai' ? providerConfig.apiKey : undefined;
+  const fallbackGeminiVoiceKey =
+    providerConfig.provider === 'gemini' ? providerConfig.apiKey : undefined;
+
+  const handleTtsQueueCompleteRef = useRef<() => void>(() => {});
 
   const tts = useSpeechSynthesis({
     engine: voiceSettings.ttsEngine,
@@ -201,6 +209,13 @@ export function InterviewRoom({
     speechRate: voiceSettings.speechRate,
     browserVoiceName: voiceSettings.browserVoiceName,
     errorMessages: copy.voiceErrors,
+    geminiSettings: {
+      baseUrl: voiceSettings.geminiTtsBaseUrl,
+      apiKey: voiceSettings.geminiTtsApiKey,
+      model: voiceSettings.geminiTtsModel,
+      voice: voiceSettings.geminiVoice,
+      fallbackProviderApiKey: fallbackGeminiVoiceKey,
+    },
     cloudSettings: {
       baseUrl: voiceSettings.cloudBaseUrl,
       apiKey: voiceSettings.cloudApiKey,
@@ -208,6 +223,7 @@ export function InterviewRoom({
       voice: voiceSettings.cloudVoice,
       fallbackProviderApiKey: fallbackVoiceKey,
     },
+    onQueueComplete: () => handleTtsQueueCompleteRef.current(),
   });
 
   const isPhraseSaved = useCallback(
@@ -243,7 +259,9 @@ export function InterviewRoom({
   const handleFinalTranscript = useCallback((transcript: string) => {
     setInputText((prev) => {
       const separator = prev.trim().length > 0 ? ' ' : '';
-      return `${prev}${separator}${transcript}`.trimStart();
+      const next = `${prev}${separator}${transcript}`.trimStart();
+      inputTextRef.current = next;
+      return next;
     });
   }, []);
 
@@ -297,6 +315,10 @@ export function InterviewRoom({
       setChatError(null);
 
       let accumulated = '';
+      const msgId = `ai-${Date.now()}`;
+      let spokenOffset = 0;
+      let streamingVoiceStarted = false;
+
       try {
         const candidateCount = history.filter((m) => m.role === 'candidate').length;
         const currentRound = Math.min(interviewConfig.maxRounds, candidateCount + 1);
@@ -347,6 +369,23 @@ export function InterviewRoom({
               accumulated += parsed.text;
               accumulatedStreamRef.current = accumulated;
               setStreamingContent(accumulated);
+
+              if (voiceSettings.autoSpeak && !controller.signal.aborted) {
+                if (!streamingVoiceStarted) {
+                  streamingVoiceStarted = true;
+                  tts.beginStreamingSpeech(msgId);
+                }
+                const { sentences, nextOffset } = extractCompleteSentencesFromBuffer(
+                  accumulated,
+                  spokenOffset
+                );
+                if (sentences.length > 0) {
+                  spokenOffset = nextOffset;
+                  for (const sentence of sentences) {
+                    tts.enqueueStreamingSentence(sentence);
+                  }
+                }
+              }
             } else if (parsed.type === 'error') {
               throw new Error(parsed.error || copy.streamError);
             }
@@ -356,7 +395,6 @@ export function InterviewRoom({
         const finalContent = accumulated.trim();
         if (finalContent && !streamCommittedRef.current && !controller.signal.aborted) {
           streamCommittedRef.current = true;
-          const msgId = `ai-${Date.now()}`;
           const aiMsg: ChatMessage = {
             id: msgId,
             role: 'interviewer',
@@ -366,8 +404,18 @@ export function InterviewRoom({
           onMessagesChange((prev) => [...prev, aiMsg]);
 
           if (voiceSettings.autoSpeak) {
-            void tts.speak(finalContent, msgId);
+            const remainingTail = accumulated.slice(spokenOffset).trim();
+            if (!streamingVoiceStarted) {
+              void tts.speak(finalContent, msgId);
+            } else {
+              if (remainingTail) {
+                tts.enqueueStreamingSentence(remainingTail);
+              }
+              tts.finishStreamingSpeech();
+            }
           }
+        } else if (streamingVoiceStarted && !controller.signal.aborted) {
+          tts.finishStreamingSpeech();
         }
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') {
@@ -447,7 +495,8 @@ export function InterviewRoom({
   const stt = useSpeechRecognition({
     engine: voiceSettings.sttEngine,
     language: interviewConfig.language,
-    autoSendOnSilence: voiceSettings.autoSendOnSilence,
+    autoSendOnSilence: voiceSettings.autoSendOnSilence || voiceSettings.handsFreeMode,
+    silenceTimeoutMs: voiceSettings.silenceTimeoutMs,
     errorMessages: copy.voiceErrors,
     cloudSettings: {
       baseUrl: voiceSettings.cloudBaseUrl,
@@ -460,6 +509,22 @@ export function InterviewRoom({
       void sendCandidateReply();
     },
   });
+
+  useEffect(() => {
+    handleTtsQueueCompleteRef.current = () => {
+      if (
+        !voiceSettings.handsFreeMode ||
+        isEvaluating ||
+        isStreaming ||
+        stt.isListening ||
+        stt.isTranscribing
+      ) {
+        return;
+      }
+      stt.clearError();
+      void stt.startListening();
+    };
+  }, [isEvaluating, isStreaming, stt, voiceSettings.handsFreeMode]);
 
   const handleInterruptAndListen = useCallback(() => {
     tts.stop();
@@ -642,6 +707,14 @@ export function InterviewRoom({
     textareaRef.current?.focus();
   };
 
+  const adjustSpeechSpeed = (delta: number) => {
+    const nextRate = Math.max(
+      0.75,
+      Math.min(1.5, Math.round((voiceSettings.speechRate + delta) * 100) / 100)
+    );
+    onVoiceSettingsChange({ ...voiceSettings, speechRate: nextRate });
+  };
+
   const cycleSpeechSpeed = () => {
     const idx = QUICK_SPEEDS.findIndex(
       (spd) => Math.abs(spd - voiceSettings.speechRate) < 0.04
@@ -729,12 +802,55 @@ export function InterviewRoom({
             <span>{copy.expressHelperButton}</span>
           </button>
 
+          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => adjustSpeechSpeed(-0.1)}
+              aria-label={copy.decreaseSpeed}
+              title={copy.decreaseSpeed}
+              className="px-2 py-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={cycleSpeechSpeed}
+              className="px-1.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/60"
+            >
+              {copy.speedLabel}: {voiceSettings.speechRate.toFixed(2).replace(/0$/, '')}x
+            </button>
+            <button
+              type="button"
+              onClick={() => adjustSpeechSpeed(0.1)}
+              aria-label={copy.increaseSpeed}
+              title={copy.increaseSpeed}
+              className="px-2 py-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={cycleSpeechSpeed}
-            className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            onClick={() => {
+              const enabling = !voiceSettings.handsFreeMode;
+              onVoiceSettingsChange({
+                ...voiceSettings,
+                handsFreeMode: enabling,
+                ...(enabling ? { autoSpeak: true, autoSendOnSilence: true } : {}),
+              });
+            }}
+            title={copy.handsFreeHint}
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              voiceSettings.handsFreeMode
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400'
+            }`}
           >
-            {copy.speedLabel}: {voiceSettings.speechRate.toFixed(2).replace(/0$/, '')}x
+            <PhoneCall className="h-3.5 w-3.5" />
+            <span>
+              {voiceSettings.handsFreeMode ? copy.handsFreeOn : copy.handsFreeOff}
+            </span>
           </button>
 
           <button

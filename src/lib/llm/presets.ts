@@ -145,13 +145,35 @@ export const DEFAULT_PROVIDER_CONFIG: ProviderConfig = {
   presetId: 'deepseek',
 };
 
+export const GEMINI_TTS_MODELS = [
+  'gemini-2.5-flash-preview-tts',
+  'gemini-2.5-pro-preview-tts',
+] as const;
+
+export const GEMINI_TTS_VOICES = [
+  { id: 'Kore', label: 'Kore — Clear & Balanced (Neutral)' },
+  { id: 'Puck', label: 'Puck — Warm & Conversational (Upbeat)' },
+  { id: 'Charon', label: 'Charon — Calm & Authoritative (Deep)' },
+  { id: 'Zephyr', label: 'Zephyr — Bright & Friendly' },
+  { id: 'Aoede', label: 'Aoede — Natural & Expressive' },
+  { id: 'Fenrir', label: 'Fenrir — Crisp & Direct' },
+] as const;
+
+export const SILENCE_TIMEOUT_OPTIONS = [1500, 2500, 3500] as const;
+
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   autoSpeak: true,
   sttEngine: 'browser',
   ttsEngine: 'browser',
-  speechRate: 1.05,
+  speechRate: 1.0,
   autoSendOnSilence: false,
-  bargeInEnabled: false,
+  handsFreeMode: false,
+  silenceTimeoutMs: 2500,
+  bargeInEnabled: true,
+  geminiVoice: 'Kore',
+  geminiTtsModel: 'gemini-2.5-flash-preview-tts',
+  geminiTtsBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+  geminiTtsApiKey: '',
   cloudVoice: 'alloy',
   cloudBaseUrl: 'https://api.openai.com/v1',
   cloudApiKey: '',

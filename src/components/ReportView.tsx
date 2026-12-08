@@ -70,6 +70,14 @@ export function ReportView({
     speechRate: voiceSettings.speechRate,
     browserVoiceName: voiceSettings.browserVoiceName,
     errorMessages: messages.interview.voiceErrors,
+    geminiSettings: {
+      baseUrl: voiceSettings.geminiTtsBaseUrl,
+      apiKey: voiceSettings.geminiTtsApiKey,
+      model: voiceSettings.geminiTtsModel,
+      voice: voiceSettings.geminiVoice,
+      fallbackProviderApiKey:
+        providerConfig.provider === 'gemini' ? providerConfig.apiKey : undefined,
+    },
     cloudSettings: {
       baseUrl: voiceSettings.cloudBaseUrl,
       apiKey: voiceSettings.cloudApiKey,

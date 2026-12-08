@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { scoreVoiceNaturalness } from '@/hooks/useSpeechSynthesis';
+import {
+  cleanTextForSpeech,
+  extractCompleteSentencesFromBuffer,
+  isRawPcmMimeType,
+  parsePcmMimeType,
+  splitIntoSpeakableSentences,
+  wrapPcmAsWav,
+} from '@/lib/voice/audio-utils';
+
+describe('audio-utils PCM and WAV wrapping', () => {
+  it('identifies raw PCM mime types from Gemini TTS', () => {
+    expect(isRawPcmMimeType('audio/L16;codec=pcm;rate=24000')).toBe(true);
+    expect(isRawPcmMimeType('audio/pcm;rate=16000')).toBe(true);
+    expect(isRawPcmMimeType('audio/wav')).toBe(false);
+    expect(isRawPcmMimeType('audio/mpeg')).toBe(false);
+  });
+
+  it('parses PCM sample rate, channels, and bit depth with sensible defaults', () => {
+    expect(parsePcmMimeType('audio/L16;codec=pcm;rate=24000')).toEqual({
+      sampleRate: 24000,
+      channels: 1,
+      bitsPerSample: 16,
+    });
+    expect(parsePcmMimeType('audio/pcm;rate=48000;channels=2')).toEqual({
+      sampleRate: 48000,
+      channels: 2,
+      bitsPerSample: 16,
+    });
+    expect(parsePcmMimeType('')).toEqual({
+      sampleRate: 24000,
+      channels: 1,
+      bitsPerSample: 16,
+    });
+  });
+
+  it('prepends a valid 44-byte RIFF/WAVE header around PCM payloads', () => {
+    const pcm = new Uint8Array([0x01, 0x02, 0x03, 0x04]);
+    const wav = wrapPcmAsWav(pcm, 'audio/L16;codec=pcm;rate=24000');
+
+    expect(wav.byteLength).toBe(48);
+    expect(String.fromCharCode(...wav.slice(0, 4))).toBe('RIFF');
+    expect(String.fromCharCode(...wav.slice(8, 12))).toBe('WAVE');
+    expect(String.fromCharCode(...wav.slice(12, 16))).toBe('fmt ');
+    expect(String.fromCharCode(...wav.slice(36, 40))).toBe('data');
+
+    const view = new DataView(wav.buffer);
+    expect(view.getUint32(4, true)).toBe(40); // 36 + 4
+    expect(view.getUint16(20, true)).toBe(1); // PCM format
+    expect(view.getUint16(22, true)).toBe(1); // Mono
+    expect(view.getUint32(24, true)).toBe(24000); // Sample rate
+    expect(view.getUint32(28, true)).toBe(48000); // Byte rate = 24000 * 1 * 2
+    expect(view.getUint16(34, true)).toBe(16); // Bits per sample
+    expect(view.getUint32(40, true)).toBe(4); // Payload byte length
+    expect(Array.from(wav.slice(44))).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('audio-utils sentence splitting and streaming extraction', () => {
+  it('strips markdown formatting before speaking', () => {
+    const cleaned = cleanTextForSpeech(
+      '### Welcome\nTell me about **microservices** like [this service](https://example.com) and `Redis`.'
+    );
+    expect(cleaned).toBe(
+      'Welcome\nTell me about microservices like this service and Redis.'
+    );
+  });
+
+  it('splits English and CJK text into natural sentences without breaking numbers or e.g.', () => {
+    const sentences = splitIntoSpeakableSentences(
+      'Great work cutting p99 latency by 3.5x with Redis, e.g. via pipelining. Next, how did you handle failovers? 另外請說明容錯機制。再下一步怎麼做？'
+    );
+    expect(sentences).toEqual([
+      'Great work cutting p99 latency by 3.5x with Redis, e.g. via pipelining.',
+      'Next, how did you handle failovers?',
+      '另外請說明容錯機制。',
+      '再下一步怎麼做？',
+    ]);
+  });
+
+  it('incrementally extracts only completed sentences from a streaming buffer', () => {
+    const step1 = extractCompleteSentencesFromBuffer(
+      'Thanks for joining today. Could you tell me about a distributed',
+      0
+    );
+    expect(step1.sentences).toEqual(['Thanks for joining today.']);
+    expect(step1.nextOffset).toBe('Thanks for joining today.'.length);
+
+    const step2 = extractCompleteSentencesFromBuffer(
+      'Thanks for joining today. Could you tell me about a distributed cache issue? And how',
+      step1.nextOffset
+    );
+    expect(step2.sentences).toEqual([
+      'Could you tell me about a distributed cache issue?',
+    ]);
+  });
+});
+
+describe('scoreVoiceNaturalness', () => {
+  it('ranks Online/Natural/Neural voices above compact/legacy voices for the target locale', () => {
+    const natural = scoreVoiceNaturalness(
+      {
+        name: 'Microsoft Aria Online (Natural) - English (United States)',
+        lang: 'en-US',
+        localService: false,
+      },
+      'en-US'
+    );
+    const google = scoreVoiceNaturalness(
+      { name: 'Google US English', lang: 'en-US', localService: false },
+      'en-US'
+    );
+    const compact = scoreVoiceNaturalness(
+      { name: 'eSpeak en-US', lang: 'en-US', localService: true },
+      'en-US'
+    );
+    const wrongLang = scoreVoiceNaturalness(
+      { name: 'Google 日本語', lang: 'ja-JP', localService: false },
+      'en-US'
+    );
+
+    expect(natural).toBeGreaterThan(google);
+    expect(google).toBeGreaterThan(compact);
+    expect(wrongLang).toBeLessThan(0);
+  });
+});

@@ -100,14 +100,16 @@ npm run dev
   - **預設 `Browser Web Speech API`**：免費且可即時顯示辨識字幕，推薦使用桌面版 Chrome／Edge。
   - **可選 `Cloud Whisper STT`**：錄音後上傳至相容 OpenAI `/audio/transcriptions` 的雲端介面（適合瀏覽器內建語音辨識受限的網路環境）。
 - **語音合成引擎 `Text-to-Speech Engine (TTS)`**：
-  - **預設 `Browser SpeechSynthesis`**：免費、零延遲，可在 **`System Voice`（系統朗讀音色）** 指定語音，或維持 **`Auto-match interview language`（自動匹配面試語言預設音色）**。
-  - **可選 `Cloud Neural TTS`**：相容 OpenAI `/audio/speech` 介面，音色更接近真人（需填寫 `Cloud Voice API Key` 或沿用 OpenAI Key）。
+  - **預設 `Browser Neural/System Voices`**：免費且自動將瀏覽器中的 `Online (Natural)` / `Neural` / `Google` 等擬真音色排在最前；推薦使用桌面版 **Microsoft Edge** 獲取免費微軟自然人聲。
+  - **推薦 `Gemini Neural Voice`（原生真人神經語音）**：直接沿用你現有的 Gemini API Key 呼叫 `gemini-2.5-flash-preview-tts`，可選 `Kore`、`Puck`、`Charon`、`Zephyr`、`Aoede`、`Fenrir` 等擬真說話者人格，支援逐句串流預載播報。
+  - **可選 `Cloud Neural TTS`**：相容 OpenAI `/audio/speech` 介面（需填寫 `Cloud Voice API Key` 或沿用 OpenAI Key）。
 
-### 3.2 互動與打斷開關
-- **`Auto-speak interviewer questions`（自動語音朗讀提問）**：面試官產生完整問題後自動播放語音，預設開啟。
-- **`Auto-send after silence`（停頓後自動送出回答）**：說話停頓約 1.8 秒自動送出回答，適合全語音免手動操作練習（若擔心辨識誤差，建議維持關閉，確認文字後再按 `Enter` 送出）。
+### 3.2 互動、通話對答與打斷開關
+- **`Auto-speak interviewer questions`（自動語音朗讀提問）**：面試官串流產生每個完整句子即即時朗讀並預載下一句，大幅縮短等待延遲。
+- **`Auto-send after silence`（停頓後自動送出回答）**：可設定停頓 **`1.5s` / `2.5s` / `3.5s`**（預設 `2.5s`）後自動送出本輪回答。
+- **`Hands-free continuous call mode`（免持通話連續自動對答）**：面試室頂部亦有 **`Hands-Free Call`** 一鍵開關。開啟後 AI 說完會自動開啟麥克風收音，你講完停頓即自動送出並接續下一輪對話，模擬真實電話／視訊面試。
 - **`Hands-free voice barge-in`（免持語音自動打斷）**：面試官朗讀時偵測到你開口說話，即自動停止 AI 朗讀並開啟麥克風錄音。**開啟此功能時請務必配戴耳機**，避免喇叭外放聲音觸發麥克風誤判打斷。
-- **`Speech Rate`（朗讀語速）**：支援 `0.80x` – `1.50x` 微調，非母語練習初期建議設為 `0.85x` – `0.95x`。
+- **`Speech Rate`（朗讀語速）**：支援 **`0.75x` – `1.50x`** 微調；**在面試進行與播報過程中，可直接點擊工具列的 `-` / `+` 即時加減語速**，不必中斷重播。非母語練習初期建議設為 `0.85x` – `0.95x`。
 
 調整完成後點擊 **`Save Settings`（儲存設定）**。
 

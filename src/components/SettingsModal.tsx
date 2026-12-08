@@ -15,15 +15,20 @@ import {
 } from 'lucide-react';
 import type { Messages } from '@/lib/i18n/types';
 import {
+  GEMINI_TTS_MODELS,
+  GEMINI_TTS_VOICES,
   OPENAI_COMPATIBLE_PRESETS,
   PROVIDER_DEFINITIONS,
+  SILENCE_TIMEOUT_OPTIONS,
 } from '@/lib/llm/presets';
 import type {
   LlmProviderId,
   ProviderConfig,
   ServerProviderStatus,
+  TtsEngine,
   VoiceSettings,
 } from '@/lib/types';
+import { scoreVoiceNaturalness } from '@/hooks/useSpeechSynthesis';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -442,7 +447,32 @@ export function SettingsModal({
                   />
                 </label>
 
-                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-200 p-3.5 dark:border-slate-700 sm:col-span-2">
+                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-200 p-3.5 dark:border-slate-700">
+                  <div>
+                    <div className="text-sm font-medium text-slate-900 dark:text-white">
+                      {copy.handsFreeTitle}
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      {copy.handsFreeDesc}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draftVoice.handsFreeMode}
+                    onChange={(e) =>
+                      setDraftVoice((prev) => ({
+                        ...prev,
+                        handsFreeMode: e.target.checked,
+                        ...(e.target.checked
+                          ? { autoSpeak: true, autoSendOnSilence: true }
+                          : {}),
+                      }))
+                    }
+                    className="mt-1 h-4 w-4 accent-brand-600"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-200 p-3.5 dark:border-slate-700">
                   <div>
                     <div className="text-sm font-medium text-slate-900 dark:text-white">
                       {copy.bargeInTitle}
@@ -464,6 +494,30 @@ export function SettingsModal({
                   />
                 </label>
               </div>
+
+              {(draftVoice.autoSendOnSilence || draftVoice.handsFreeMode) && (
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
+                    {copy.silenceTimeoutLabel}
+                  </label>
+                  <select
+                    value={draftVoice.silenceTimeoutMs ?? 2500}
+                    onChange={(e) =>
+                      setDraftVoice((prev) => ({
+                        ...prev,
+                        silenceTimeoutMs: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:max-w-xs"
+                  >
+                    {SILENCE_TIMEOUT_OPTIONS.map((ms) => (
+                      <option key={ms} value={ms}>
+                        {(ms / 1000).toFixed(1)}s
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -494,12 +548,13 @@ export function SettingsModal({
                     onChange={(e) =>
                       setDraftVoice((prev) => ({
                         ...prev,
-                        ttsEngine: e.target.value as 'browser' | 'cloud',
+                        ttsEngine: e.target.value as TtsEngine,
                       }))
                     }
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="browser">{copy.ttsBrowserOption}</option>
+                    <option value="gemini">{copy.ttsGeminiOption}</option>
                     <option value="cloud">{copy.ttsCloudOption}</option>
                   </select>
                 </div>
@@ -513,7 +568,7 @@ export function SettingsModal({
                   </label>
                   <input
                     type="range"
-                    min="0.8"
+                    min="0.75"
                     max="1.5"
                     step="0.05"
                     value={draftVoice.speechRate}
@@ -543,15 +598,123 @@ export function SettingsModal({
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">{copy.browserVoiceAuto}</option>
-                      {availableBrowserVoices.map((voice) => (
-                        <option key={`${voice.name}-${voice.lang}`} value={voice.name}>
-                          {voice.name} ({voice.lang})
-                        </option>
-                      ))}
+                      {[...availableBrowserVoices]
+                        .sort(
+                          (a, b) =>
+                            scoreVoiceNaturalness(b, b.lang) -
+                            scoreVoiceNaturalness(a, a.lang)
+                        )
+                        .map((voice) => (
+                          <option key={`${voice.name}-${voice.lang}`} value={voice.name}>
+                            {voice.name} ({voice.lang})
+                          </option>
+                        ))}
                     </select>
                   </div>
                 )}
               </div>
+
+              {draftVoice.ttsEngine === 'gemini' && (
+                <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900 dark:bg-indigo-950/30">
+                  <div className="text-xs font-semibold text-indigo-800 dark:text-indigo-200">
+                    {copy.geminiVoiceSectionTitle}
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
+                        {copy.geminiTtsModelLabel}
+                      </label>
+                      <select
+                        value={draftVoice.geminiTtsModel || 'gemini-2.5-flash-preview-tts'}
+                        onChange={(e) =>
+                          setDraftVoice((prev) => ({
+                            ...prev,
+                            geminiTtsModel: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        {GEMINI_TTS_MODELS.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
+                        {copy.geminiTtsVoiceLabel}
+                      </label>
+                      <select
+                        value={draftVoice.geminiVoice || 'Kore'}
+                        onChange={(e) =>
+                          setDraftVoice((prev) => ({
+                            ...prev,
+                            geminiVoice: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        {GEMINI_TTS_VOICES.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
+                        {copy.geminiTtsBaseUrlLabel}
+                      </label>
+                      <input
+                        type="url"
+                        value={
+                          draftVoice.geminiTtsBaseUrl ||
+                          'https://generativelanguage.googleapis.com/v1beta'
+                        }
+                        onChange={(e) =>
+                          setDraftVoice((prev) => ({
+                            ...prev,
+                            geminiTtsBaseUrl: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
+                        {copy.geminiTtsApiKeyLabel}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showVoiceKey ? 'text' : 'password'}
+                          value={draftVoice.geminiTtsApiKey || ''}
+                          onChange={(e) =>
+                            setDraftVoice((prev) => ({
+                              ...prev,
+                              geminiTtsApiKey: e.target.value,
+                            }))
+                          }
+                          placeholder="AIza... (optional)"
+                          className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-2.5 pr-8 text-xs dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowVoiceKey((v) => !v)}
+                          aria-label={showVoiceKey ? copy.hideKeyAria : copy.showKeyAria}
+                          className="absolute right-2 top-1.5 text-slate-400"
+                        >
+                          {showVoiceKey ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {(draftVoice.sttEngine === 'cloud' || draftVoice.ttsEngine === 'cloud') && (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/50">

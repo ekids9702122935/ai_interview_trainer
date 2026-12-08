@@ -227,10 +227,13 @@ export const translateRequestSchema = z.object({
 });
 
 export const voiceTtsRequestSchema = z.object({
+  engine: z.enum(['cloud', 'gemini']).optional(),
   text: z.string().trim().min(1).max(4096),
   voice: z.string().trim().min(1).max(64).optional(),
   model: z.string().trim().min(1).max(120).optional(),
   speed: z.number().min(0.25).max(4).optional(),
+  geminiBaseUrl: z.string().trim().max(400).optional(),
+  geminiApiKey: z.string().trim().max(500).optional(),
   cloudBaseUrl: z.string().trim().max(400).optional(),
   cloudApiKey: z.string().trim().max(500).optional(),
   fallbackProviderApiKey: z.string().trim().max(500).optional(),

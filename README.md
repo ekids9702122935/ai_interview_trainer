@@ -12,9 +12,11 @@ An open-source AI mock interviewer web application supporting **resume & job-des
 - **Resume & JD Tailoring**: Upload `.pdf`, `.md`, or `.txt` resumes (pure-JS PDF parsing via `unpdf`, no native binaries) or paste text directly. Customize target role, company, seniority level, interview type, interviewer style, planned rounds, and interview language.
 - **English-Default UI with Live Language Switching**: Ships in **English** by default with an instant header switcher for **English**, **繁體中文**, **简体中文**, and **日本語**.
 - **Selectable & Live-Switchable Interview Language**: Conduct interviews in **English**, **繁體中文**, **简体中文**, **日本語**, **한국어**, **Español**, **Français**, **Deutsch**, or **Bilingual (EN + ZH)** — configurable both during setup and **mid-interview** from the Interview Room toolbar.
-- **Text + Voice Multimodal UX with Anytime Barge-In**:
-  - Built-in **Web Speech API** (`SpeechRecognition` + `speechSynthesis`) works out of the box at zero extra cost with any LLM provider.
-  - **Anytime Interruption (Barge-In)**: Click **Interrupt & Speak**, click the mic, press `Esc`, or enable optional hands-free Voice Activity Detection (headphones recommended) to interrupt AI speech or active streaming mid-turn and immediately speak.
+- **Natural Human-Like Voice, Live Speed Control & Hands-Free Call Mode**:
+  - **Smart Browser Neural Voices + Sentence Streaming**: Automatically ranks Edge/Chrome `Online (Natural)` / `Neural` / `Google` voices first and starts speaking sentence 1 immediately while tokens continue streaming.
+  - **Gemini Native Neural Voice (BYOK)**: Switch TTS to **Gemini Neural Voice** (`gemini-2.5-flash-preview-tts`, voices like `Kore`, `Puck`, `Aoede`) using your existing Gemini API key for expressive human-like voice delivery.
+  - **Live Mid-Playback Speed Control**: Adjust playback speed (`0.75x`–`1.50x`) in real time with the `-` / `+` toolbar buttons without restarting audio.
+  - **Hands-Free Continuous Call Mode & Barge-In**: Enable **Hands-Free Call** with configurable silence delay (`1.5s` / `2.5s` / `3.5s`) so the mic opens automatically after AI turns, submits when you pause, and supports interrupting mid-turn via **Interrupt & Speak**, `Esc`, or VAD barge-in (headphones recommended).
   - Optional **Cloud TTS / Whisper STT** via OpenAI-compatible `/audio/speech` and `/audio/transcriptions` endpoints.
 - **Non-Native Speaker Practice & Coaching Mode**:
   - Per-turn fluency scoring, natural phrasing rewrites, and word/phrase upgrades explained in your native language (`/api/interview/language-coach`).

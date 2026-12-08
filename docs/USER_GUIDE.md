@@ -80,13 +80,15 @@ Open **`Configure Model`** → **`Voice Input & Speech`**:
   - **`Browser Web Speech API`** (default, free, live interim captions in Chrome/Edge).
   - **`Cloud Whisper STT`** (uploads recordings to an OpenAI-compatible `/audio/transcriptions` endpoint).
 - **Text-to-Speech Engine (TTS)**:
-  - **`Browser SpeechSynthesis`** (default, free, zero latency; choose a **`System Voice`** or keep **`Auto-match interview language`**).
+  - **`Browser Neural/System Voices`** (default, free; ranks `Online (Natural)`, `Neural`, and `Google` voices highest automatically).
+  - **`Gemini Neural Voice`** (human-like native neural speech via `gemini-2.5-flash-preview-tts` with speaker personas such as `Kore`, `Puck`, `Charon`, `Zephyr`, `Aoede`, `Fenrir`; automatically reuses your Gemini LLM API key unless overridden).
   - **`Cloud Neural TTS`** (OpenAI-compatible `/audio/speech` endpoint).
 - **Voice Controls**:
-  - **`Auto-speak interviewer questions`**: Automatically reads each completed interviewer question aloud.
-  - **`Auto-send after silence`**: Submits your spoken answer automatically after ~1.8s of silence.
+  - **`Auto-speak interviewer questions`**: Automatically streams and reads each interviewer sentence as it generates.
+  - **`Auto-send after silence`**: Submits your spoken answer automatically after your chosen silence delay (`1.5s`, `2.5s`, or `3.5s`).
+  - **`Hands-free continuous call mode`**: Keeps a full two-way voice loop running automatically (`AI speaks -> mic opens -> silence pause submits -> AI replies`), ideal for real-time phone-screen simulation.
   - **`Hands-free voice barge-in`**: Automatically stops AI playback and starts listening as soon as you begin speaking (**use headphones** to prevent speaker audio from triggering self-interruption).
-  - **`Speech Rate`**: Adjustable between `0.80x` and `1.50x`.
+  - **`Speech Rate`**: Adjustable between `0.75x` and `1.50x`, and can be changed **live mid-playback** using the `-` / `+` controls in the Interview Room toolbar without restarting playback.
 
 Click **`Save Settings`** when finished.
 
