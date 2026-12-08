@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Next.js build outputs
+.next/
+out/
+
+# Test & coverage
+coverage/
+
+# Environment variables (never commit real API keys)
+.env
+.env.local
+.env.*.local
+
+# Logs & OS files
+*.log
+npm-debug.log*
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+next-env.d.ts

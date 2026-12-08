@@ -1,0 +1,164 @@
+export type LlmProviderId = 'gemini' | 'openai' | 'anthropic' | 'openai-compatible';
+
+export type UiLocale = 'en' | 'zh-CN' | 'zh-TW' | 'ja';
+
+export interface ProviderConfig {
+  provider: LlmProviderId;
+  model: string;
+  apiKey?: string;
+  baseUrl?: string;
+  presetId?: string;
+}
+
+export type ServerProviderStatus = Record<LlmProviderId, boolean>;
+
+export type SttEngine = 'browser' | 'cloud';
+export type TtsEngine = 'browser' | 'cloud';
+
+export interface VoiceSettings {
+  autoSpeak: boolean;
+  sttEngine: SttEngine;
+  ttsEngine: TtsEngine;
+  speechRate: number;
+  browserVoiceName?: string;
+  autoSendOnSilence: boolean;
+  bargeInEnabled: boolean;
+  cloudVoice?: string;
+  cloudBaseUrl?: string;
+  cloudApiKey?: string;
+  cloudTtsModel?: string;
+  cloudSttModel?: string;
+}
+
+export type InterviewLanguage =
+  | 'en-US'
+  | 'zh-CN'
+  | 'zh-TW'
+  | 'ja-JP'
+  | 'ko-KR'
+  | 'es-ES'
+  | 'fr-FR'
+  | 'de-DE'
+  | 'bilingual-en-zh';
+
+export type InterviewType = 'technical' | 'system-design' | 'behavioral' | 'product' | 'general';
+export type InterviewerStyle = 'friendly' | 'rigorous' | 'challenging';
+export type SeniorityLevel = 'intern' | 'junior' | 'mid' | 'senior' | 'staff';
+
+export interface NonNativeCoachConfig {
+  enabled: boolean;
+  nativeLanguage: InterviewLanguage;
+  autoFeedback: boolean;
+}
+
+export interface InterviewConfig {
+  targetRole: string;
+  company?: string;
+  seniority: SeniorityLevel;
+  interviewType: InterviewType;
+  style: InterviewerStyle;
+  language: InterviewLanguage;
+  maxRounds: number;
+  resumeText: string;
+  jobDescription: string;
+  nonNativeCoach?: NonNativeCoachConfig;
+}
+
+export interface PhraseUpgrade {
+  original: string;
+  improved: string;
+  explanation: string;
+}
+
+export interface LanguageFeedback {
+  fluencyScore: number;
+  naturalRewrite: string;
+  upgrades: PhraseUpgrade[];
+  tip: string;
+}
+
+export interface ExpressSuggestion {
+  style: string;
+  expression: string;
+  note: string;
+}
+
+export interface ExpressHelperResult {
+  suggestions: ExpressSuggestion[];
+  keyVocabulary: Array<{ term: string; meaning: string }>;
+}
+
+export interface TranslationResult {
+  translation: string;
+  keyTerms: Array<{ term: string; meaning: string }>;
+}
+
+export interface SavedPhrase {
+  id: string;
+  expression: string;
+  original?: string;
+  meaning: string;
+  language: InterviewLanguage;
+  targetRole: string;
+  createdAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'interviewer' | 'candidate';
+  content: string;
+  timestamp: number;
+  languageFeedback?: LanguageFeedback;
+  translation?: TranslationResult;
+}
+
+export interface EvaluationDimensions {
+  technicalDepth: number;
+  roleFit: number;
+  communication: number;
+  problemSolving: number;
+  resumeAlignment: number;
+}
+
+export interface QuestionReview {
+  question: string;
+  candidateSummary: string;
+  feedback: string;
+  suggestedImprovement: string;
+}
+
+export interface LanguageCoachingReport {
+  fluencyScore: number;
+  vocabularyScore: number;
+  grammarClarityScore: number;
+  overallLanguageFeedback: string;
+  recurringIssues: string[];
+  keyUpgrades: Array<{
+    original: string;
+    polished: string;
+    nativeNote: string;
+  }>;
+}
+
+export type HireRecommendation = 'Strong Hire' | 'Hire' | 'Lean Hire' | 'No Hire';
+
+export interface EvaluationReport {
+  overallScore: number;
+  recommendation: HireRecommendation;
+  summary: string;
+  dimensions: EvaluationDimensions;
+  strengths: string[];
+  improvements: string[];
+  questionReviews: QuestionReview[];
+  languageCoaching?: LanguageCoachingReport;
+}
+
+export interface InterviewHistoryItem {
+  id: string;
+  createdAt: number;
+  durationSeconds: number;
+  config: InterviewConfig;
+  messages: ChatMessage[];
+  report: EvaluationReport;
+  providerLabel: string;
+}

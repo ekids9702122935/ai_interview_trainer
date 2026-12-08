@@ -1,0 +1,315 @@
+import type {
+  InterviewLanguage,
+  InterviewerStyle,
+  InterviewType,
+  LlmProviderId,
+  SeniorityLevel,
+  UiLocale,
+} from '@/lib/types';
+
+export interface UiLocaleOption {
+  id: UiLocale;
+  nativeLabel: string;
+  dateLocale: string;
+}
+
+export interface InterviewLanguageMeta {
+  id: InterviewLanguage;
+  bcp47: string;
+  whisperCode?: string;
+  promptInstruction: string;
+  openingTrigger: string;
+  evaluationInstruction: string;
+}
+
+export interface Messages {
+  app: {
+    title: string;
+    subtitle: string;
+    badge: string;
+    loading: string;
+    uiLanguageAria: string;
+    toggleThemeAria: string;
+  };
+  nav: {
+    setup: string;
+    interview: string;
+    report: string;
+    phrasebookCount: (count: number) => string;
+    historyCount: (count: number) => string;
+  };
+  setup: {
+    heading: string;
+    subheading: string;
+    quickTryLabel: string;
+    missingModelWarning: string;
+    configureNow: string;
+    resumeHeading: string;
+    resumeSubheading: string;
+    clear: string;
+    parsingResume: string;
+    dropzoneTitle: string;
+    dropzoneLoaded: (fileName: string) => string;
+    dropzoneFormats: string;
+    resumePlaceholder: string;
+    charCount: (count: number) => string;
+    resumeOptionalHint: string;
+    roleSettingsHeading: string;
+    targetRoleLabel: string;
+    targetRolePlaceholder: string;
+    companyLabel: string;
+    companyPlaceholder: string;
+    seniorityLabel: string;
+    seniorityOptions: Record<SeniorityLevel, string>;
+    interviewTypeLabel: string;
+    interviewTypeOptions: Record<InterviewType, string>;
+    styleLabel: string;
+    styleOptions: Record<InterviewerStyle, string>;
+    languageLabel: string;
+    roundsLabel: string;
+    roundOptions: {
+      3: string;
+      5: string;
+      6: string;
+      8: string;
+      12: string;
+    };
+    jdLabel: string;
+    jdPlaceholder: string;
+    nonNative: {
+      heading: string;
+      description: string;
+      enableLabel: string;
+      nativeLanguageLabel: string;
+      autoFeedbackLabel: string;
+    };
+    voiceHint: string;
+    startButton: string;
+    uploadFailedFallback: string;
+  };
+  settings: {
+    title: string;
+    subtitle: string;
+    closeAria: string;
+    tabLlm: string;
+    tabVoice: string;
+    chooseProvider: string;
+    envConfiguredBadge: string;
+    providerDescriptions: Record<LlmProviderId, string>;
+    compatiblePresetLabel: string;
+    baseUrlLabel: string;
+    baseUrlHint: string;
+    modelIdLabel: string;
+    apiKeyLabel: string;
+    clearKey: string;
+    apiKeyEnvPlaceholder: string;
+    showKeyAria: string;
+    hideKeyAria: string;
+    keyPrivacyNote: string;
+    testConnection: string;
+    testingConnection: string;
+    connectionSuccess: (latencyMs: number, preview: string) => string;
+    connectionFailed: string;
+    networkError: string;
+    autoSpeakTitle: string;
+    autoSpeakDesc: string;
+    autoSendTitle: string;
+    autoSendDesc: string;
+    bargeInTitle: string;
+    bargeInDesc: string;
+    sttEngineLabel: string;
+    sttBrowserOption: string;
+    sttCloudOption: string;
+    ttsEngineLabel: string;
+    ttsBrowserOption: string;
+    ttsCloudOption: string;
+    speechRateLabel: string;
+    browserVoiceLabel: string;
+    browserVoiceAuto: string;
+    cloudVoiceSectionTitle: string;
+    cloudBaseUrlLabel: string;
+    cloudApiKeyLabel: string;
+    cloudTtsVoiceLabel: string;
+    cloudModelsLabel: string;
+    cloudTtsPlaceholder: string;
+    cloudSttPlaceholder: string;
+    cancel: string;
+    save: string;
+    configureHeaderButton: string;
+    adjustModelVoice: string;
+  };
+  interview: {
+    roundProgress: (current: number, max: number) => string;
+    interviewLanguageLabel: string;
+    autoSpeakOn: string;
+    autoSpeakOff: string;
+    stopSpeaking: string;
+    interruptAndSpeak: string;
+    bargeInOn: string;
+    bargeInOff: string;
+    bargeInHint: string;
+    speedLabel: string;
+    nonNativeBadge: string;
+    nonNativeToggleLabel: string;
+    expressHelperButton: string;
+    expressHelperTitle: string;
+    expressHelperSubtitle: string;
+    expressHelperPlaceholder: string;
+    expressHelperSubmit: string;
+    expressHelperLoading: string;
+    expressHelperInsert: string;
+    expressHelperVocab: string;
+    expressHelperFailed: string;
+    translateButton: string;
+    translating: string;
+    hideTranslation: string;
+    translationLabel: string;
+    keyTermsLabel: string;
+    translateFailed: string;
+    coachLoading: string;
+    coachButton: string;
+    coachHeading: string;
+    coachFailed: string;
+    fluencyScore: (score: number) => string;
+    polishedLabel: string;
+    listenNormal: string;
+    listenSlow: string;
+    savePhrase: string;
+    savedPhrase: string;
+    upgradesLabel: string;
+    tipLabel: string;
+    interruptedSuffix: string;
+    hintButton: string;
+    finishButton: string;
+    evaluatingButton: string;
+    statusStreaming: string;
+    statusSpeaking: string;
+    statusListening: string;
+    statusTranscribing: string;
+    statusIdle: string;
+    speakerInterviewer: string;
+    speakerCandidate: string;
+    replayAudio: string;
+    stopAudioShort: string;
+    preparingQuestion: string;
+    hintCardTitle: string;
+    retry: string;
+    dismiss: string;
+    liveTranscriptPrefix: string;
+    micStopTitle: string;
+    micStartTitle: string;
+    micUnsupportedTitle: string;
+    composerListeningPlaceholder: string;
+    composerPlaceholder: string;
+    send: string;
+    chatRequestFailed: string;
+    streamError: string;
+    hintFailed: string;
+    voiceErrors: {
+      sttUnsupported: string;
+      micDenied: string;
+      sttNetwork: string;
+      sttGeneric: (code: string) => string;
+      sttStartFailed: string;
+      cloudSttFailed: string;
+      cloudSttUploadFailed: string;
+      micAccessFailed: string;
+      ttsUnsupported: string;
+      ttsError: (code: string) => string;
+      cloudTtsFailed: string;
+      audioPlayFailed: string;
+    };
+  };
+  report: {
+    title: string;
+    durationPrefix: string;
+    overallScoreLabel: string;
+    exportMarkdown: string;
+    restartSameConfig: string;
+    editSetup: string;
+    viewHistory: string;
+    dimensionsHeading: string;
+    dimensionLabels: {
+      technicalDepth: string;
+      roleFit: string;
+      communication: string;
+      problemSolving: string;
+      resumeAlignment: string;
+    };
+    strengthsHeading: string;
+    noStrengths: string;
+    improvementsHeading: string;
+    noImprovements: string;
+    reviewsHeading: string;
+    noReviews: string;
+    candidateSummaryLabel: string;
+    interviewerFeedbackLabel: string;
+    suggestedImprovementLabel: string;
+    languageCoaching: {
+      heading: string;
+      fluencyLabel: string;
+      vocabularyLabel: string;
+      grammarLabel: string;
+      recurringHeading: string;
+      noRecurring: string;
+      upgradesHeading: string;
+      originalLabel: string;
+      polishedLabel: string;
+      listenNormal: string;
+      listenSlow: string;
+      savePhrase: string;
+      savedPhrase: string;
+    };
+    markdownLabels: {
+      reportTitle: (role: string) => string;
+      interviewTime: string;
+      duration: string;
+      modelUsed: string;
+      overallScore: string;
+      recommendation: string;
+      summaryHeading: string;
+      dimensionsHeading: string;
+      dimensionCol: string;
+      scoreCol: string;
+      strengthsHeading: string;
+      improvementsHeading: string;
+      noRecords: string;
+      reviewsHeading: string;
+      noReviews: string;
+      candidateSummary: string;
+      feedback: string;
+      suggestedImprovement: string;
+      languageSectionHeading: string;
+      fluencyLabel: string;
+      vocabularyLabel: string;
+      grammarLabel: string;
+      recurringHeading: string;
+      upgradesHeading: string;
+      transcriptHeading: string;
+      interviewerSpeaker: string;
+      candidateSpeaker: string;
+    };
+  };
+  phrasebook: {
+    heading: string;
+    subheading: string;
+    clearAll: string;
+    emptyTitle: string;
+    emptySubtitle: string;
+    goPractice: string;
+    listenNormal: string;
+    listenSlow: string;
+    delete: string;
+    originalPrefix: string;
+  };
+  history: {
+    heading: string;
+    subheading: string;
+    clearAll: string;
+    emptyMessage: string;
+    startFirst: string;
+    delete: string;
+    viewReport: string;
+  };
+  interviewLanguages: Record<InterviewLanguage, string>;
+}

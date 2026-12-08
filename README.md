@@ -1,0 +1,98 @@
+# AI Interview Trainer
+
+An open-source AI mock interviewer web application supporting **resume & job-description customization**, **text + voice interaction**, **multilingual UI and interview language switching**, and **multiple cloud LLM providers** (MIT Licensed).
+
+> 📘 **详细中文使用与配置指南 / Step-by-Step User Guide**: See [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) for guided setup, cloud LLM/voice configuration, anytime barge-in, and non-native speaking practice instructions.
+
+---
+
+## Features
+
+- **Resume & JD Tailoring**: Upload `.pdf`, `.md`, or `.txt` resumes (pure-JS PDF parsing via `unpdf`, no native binaries) or paste text directly. Customize target role, company, seniority level, interview type, interviewer style, planned rounds, and interview language.
+- **English-Default UI with Live Language Switching**: Ships in **English** by default with an instant header switcher for **English**, **简体中文**, **繁體中文**, and **日本語**.
+- **Selectable & Live-Switchable Interview Language**: Conduct interviews in **English**, **简体中文**, **繁體中文**, **日本語**, **한국어**, **Español**, **Français**, **Deutsch**, or **Bilingual (EN + ZH)** — configurable both during setup and **mid-interview** from the Interview Room toolbar.
+- **Text + Voice Multimodal UX with Anytime Barge-In**:
+  - Built-in **Web Speech API** (`SpeechRecognition` + `speechSynthesis`) works out of the box at zero extra cost with any LLM provider.
+  - **Anytime Interruption (Barge-In)**: Click **Interrupt & Speak**, click the mic, press `Esc`, or enable optional hands-free Voice Activity Detection (headphones recommended) to interrupt AI speech or active streaming mid-turn and immediately speak.
+  - Optional **Cloud TTS / Whisper STT** via OpenAI-compatible `/audio/speech` and `/audio/transcriptions` endpoints.
+- **Non-Native Speaker Practice & Coaching Mode**:
+  - Per-turn fluency scoring, natural phrasing rewrites, and word/phrase upgrades explained in your native language (`/api/interview/language-coach`).
+  - Live **"How to Say..." Express Helper** to turn native-language ideas into 3 interview-ready spoken options (`/api/interview/express-helper`).
+  - On-demand question translation with key domain terms (`/api/interview/translate`), quick `0.8x` slow shadowing audio playback, post-interview fluency reporting, and a persistent **Phrasebook**.
+- **Online Cloud LLMs Only (No Local Models)**:
+  - **Google Gemini** (`gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.0-flash`)
+  - **OpenAI** (`gpt-4o-mini`, `gpt-4o`, `o3-mini`)
+  - **Anthropic Claude** (`claude-sonnet-4-20250514`, `claude-3-5-haiku-latest`)
+  - **OpenAI-Compatible Cloud Endpoints**: Built-in presets for DeepSeek, OpenRouter, Groq, Qwen (DashScope), SiliconFlow, Moonshot Kimi, xAI Grok, and custom public `https://` endpoints.
+- **Structured Evaluation & Local History**: Generates a 0–100 score, hire recommendation, 5-dimension skill breakdown, strengths/improvements, per-question reviews, and one-click Markdown export.
+- **Open-Source Security**: MIT license, server-side SSRF validation enforcing public `https://` cloud URLs only, BYOK keys kept in browser `localStorage`, and no secrets committed to git.
+
+---
+
+## Supported Online Cloud LLMs
+
+| Provider | Protocol | Default Base URL | Example Models |
+| --- | --- | --- | --- |
+| Google Gemini | Gemini REST + SSE | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash`, `gemini-2.5-pro` |
+| OpenAI | Chat Completions + SSE | `https://api.openai.com/v1` | `gpt-4o-mini`, `gpt-4o`, `o3-mini` |
+| Anthropic | Messages API + SSE | `https://api.anthropic.com/v1` | `claude-sonnet-4-20250514`, `claude-3-5-haiku-latest` |
+| OpenAI-Compatible | Chat Completions + SSE | DeepSeek / OpenRouter / Groq / Qwen / SiliconFlow / Custom HTTPS | `deepseek-chat`, `qwen-plus`, etc. |
+
+---
+
+## Quick Start
+
+### 1. Clone and install dependencies
+
+```bash
+git clone https://github.com/ekids9702122935/ai_interview_trainer.git
+cd ai_interview_trainer
+npm install
+```
+
+### 2. Configure API credentials (choose one)
+
+- **Option A — Browser BYOK (Recommended)**: Launch the app and click **Configure Model** in the top-right header to enter your API key in browser `localStorage`.
+- **Option B — Server Environment Variables**: Copy `.env.example` to `.env.local` and fill in your cloud keys:
+
+```bash
+cp .env.example .env.local
+```
+
+> Never commit `.env.local` to Git.
+
+### 3. Run the development server
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) in desktop **Chrome** or **Edge** for built-in Web Speech API support. For a complete walkthrough of model setup, voice barge-in, and Non-Native Practice Mode, read the [User Guide](./docs/USER_GUIDE.md).
+
+---
+
+## Scripts
+
+```bash
+npm run dev        # Start Next.js development server
+npm run typecheck  # Run TypeScript compiler check
+npm run lint       # Run ESLint checks
+npm test           # Run Vitest unit tests
+npm run build      # Build production bundle
+```
+
+---
+
+## Architecture
+
+- **Frontend**: Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS + Lucide Icons
+- **i18n**: Typed dictionary system in `src/lib/i18n/` (defaulting to `en`, extensible to any locale)
+- **Voice**: Web Speech API (`SpeechRecognition` + `speechSynthesis`) + optional `/api/voice/tts` and `/api/voice/stt` proxies
+- **Backend Route Handlers**: Next.js API routes eliminate browser CORS issues and validate public HTTPS cloud endpoints
+- **PDF Resume Parser**: `unpdf` (pure JS, zero native binary dependencies)
+
+---
+
+## License
+
+[MIT](./LICENSE)

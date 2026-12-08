@@ -1,0 +1,1451 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Bookmark,
+  BookmarkCheck,
+  Bot,
+  ChevronDown,
+  ChevronUp,
+  Flag,
+  Hand,
+  Languages,
+  Lightbulb,
+  Loader2,
+  Mic,
+  MicOff,
+  Send,
+  Sparkles,
+  Square,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
+import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
+import { useVoiceActivityDetector } from '@/hooks/useVoiceActivityDetector';
+import { INTERVIEW_LANGUAGE_OPTIONS } from '@/lib/i18n';
+import type { Messages } from '@/lib/i18n/types';
+import { parseSseBuffer } from '@/lib/llm/sse-parser';
+import { formatDuration } from '@/lib/text-utils';
+import type {
+  ChatMessage,
+  ExpressHelperResult,
+  InterviewConfig,
+  InterviewLanguage,
+  ProviderConfig,
+  SavedPhrase,
+  VoiceSettings,
+} from '@/lib/types';
+
+interface InterviewRoomProps {
+  interviewConfig: InterviewConfig;
+  providerConfig: ProviderConfig;
+  voiceSettings: VoiceSettings;
+  messages: ChatMessage[];
+  elapsedSeconds: number;
+  isEvaluating: boolean;
+  i18n: Messages;
+  savedPhrases: SavedPhrase[];
+  onMessagesChange: (updater: (prev: ChatMessage[]) => ChatMessage[]) => void;
+  onVoiceSettingsChange: (next: VoiceSettings) => void;
+  onInterviewLanguageChange: (language: InterviewLanguage) => void;
+  onToggleNonNativeCoach: (enabled: boolean) => void;
+  onSavePhrase: (phrase: Omit<SavedPhrase, 'id' | 'createdAt'>) => void;
+  onFinishInterview: () => void;
+  onOpenSettings: () => void;
+}
+
+function renderInlineFormatting(line: string) {
+  const tokens = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return tokens.map((token, idx) => {
+    if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[13px] dark:bg-slate-800"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    }
+    if (token.startsWith('**') && token.endsWith('**') && token.length >= 4) {
+      return (
+        <strong key={idx} className="font-semibold">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{token}</span>;
+  });
+}
+
+function FormattedMessageText({ text }: { text: string }) {
+  const lines = text.split('\n');
+  return (
+    <div className="space-y-1.5 text-sm leading-relaxed">
+      {lines.map((line, idx) =>
+        line.trim() === '' ? (
+          <div key={idx} className="h-1" />
+        ) : (
+          <p key={idx}>{renderInlineFormatting(line)}</p>
+        )
+      )}
+    </div>
+  );
+}
+
+const QUICK_SPEEDS = [0.8, 0.95, 1.1];
+
+export function InterviewRoom({
+  interviewConfig,
+  providerConfig,
+  voiceSettings,
+  messages,
+  elapsedSeconds,
+  isEvaluating,
+  i18n,
+  savedPhrases,
+  onMessagesChange,
+  onVoiceSettingsChange,
+  onInterviewLanguageChange,
+  onToggleNonNativeCoach,
+  onSavePhrase,
+  onFinishInterview,
+  onOpenSettings,
+}: InterviewRoomProps) {
+  const [inputText, setInputText] = useState('');
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamingContent, setStreamingContent] = useState('');
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [hintText, setHintText] = useState<string | null>(null);
+  const [loadingHint, setLoadingHint] = useState(false);
+
+  const [translatingIds, setTranslatingIds] = useState<Record<string, boolean>>({});
+  const [hiddenTranslations, setHiddenTranslations] = useState<Record<string, boolean>>({});
+  const [coachingIds, setCoachingIds] = useState<Record<string, boolean>>({});
+  const [collapsedCoachIds, setCollapsedCoachIds] = useState<Record<string, boolean>>({});
+
+  const [expressOpen, setExpressOpen] = useState(false);
+  const [expressInput, setExpressInput] = useState('');
+  const [expressLoading, setExpressLoading] = useState(false);
+  const [expressResult, setExpressResult] = useState<ExpressHelperResult | null>(null);
+  const [expressError, setExpressError] = useState<string | null>(null);
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const hasAutoStartedRef = useRef(false);
+  const latestMessagesRef = useRef(messages);
+  const inputTextRef = useRef(inputText);
+  const accumulatedStreamRef = useRef('');
+  const streamCommittedRef = useRef(false);
+  const streamRunIdRef = useRef(0);
+
+  const copy = i18n.interview;
+  const nonNativeEnabled = Boolean(interviewConfig.nonNativeCoach?.enabled);
+  const nativeLanguage = interviewConfig.nonNativeCoach?.nativeLanguage ?? 'zh-CN';
+
+  useEffect(() => {
+    latestMessagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    inputTextRef.current = inputText;
+  }, [inputText]);
+
+  const fallbackVoiceKey =
+    providerConfig.provider === 'openai' ? providerConfig.apiKey : undefined;
+
+  const tts = useSpeechSynthesis({
+    engine: voiceSettings.ttsEngine,
+    language: interviewConfig.language,
+    speechRate: voiceSettings.speechRate,
+    browserVoiceName: voiceSettings.browserVoiceName,
+    errorMessages: copy.voiceErrors,
+    cloudSettings: {
+      baseUrl: voiceSettings.cloudBaseUrl,
+      apiKey: voiceSettings.cloudApiKey,
+      model: voiceSettings.cloudTtsModel,
+      voice: voiceSettings.cloudVoice,
+      fallbackProviderApiKey: fallbackVoiceKey,
+    },
+  });
+
+  const isPhraseSaved = useCallback(
+    (expression: string) => {
+      const normalized = expression.trim().toLowerCase();
+      return savedPhrases.some(
+        (item) =>
+          item.expression.trim().toLowerCase() === normalized &&
+          item.language === interviewConfig.language
+      );
+    },
+    [interviewConfig.language, savedPhrases]
+  );
+
+  const commitPartialInterviewerMessage = useCallback((): ChatMessage[] | null => {
+    if (streamCommittedRef.current) return null;
+    const partial = accumulatedStreamRef.current.trim();
+    if (!partial) return null;
+
+    streamCommittedRef.current = true;
+    const aiMsg: ChatMessage = {
+      id: `ai-${Date.now()}`,
+      role: 'interviewer',
+      content: `${partial}${copy.interruptedSuffix}`,
+      timestamp: Date.now(),
+    };
+    const updated = [...latestMessagesRef.current, aiMsg];
+    latestMessagesRef.current = updated;
+    onMessagesChange(() => updated);
+    return updated;
+  }, [copy.interruptedSuffix, onMessagesChange]);
+
+  const handleFinalTranscript = useCallback((transcript: string) => {
+    setInputText((prev) => {
+      const separator = prev.trim().length > 0 ? ' ' : '';
+      return `${prev}${separator}${transcript}`.trimStart();
+    });
+  }, []);
+
+  const runLanguageCoach = useCallback(
+    async (messageId: string, interviewerQuestion: string, candidateAnswer: string) => {
+      setCoachingIds((prev) => ({ ...prev, [messageId]: true }));
+      try {
+        const res = await fetch('/api/interview/language-coach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            providerConfig,
+            interviewConfig,
+            interviewerQuestion,
+            candidateAnswer,
+          }),
+        });
+        const data = (await res.json()) as {
+          feedback?: ChatMessage['languageFeedback'];
+          error?: string;
+        };
+        if (!res.ok || !data.feedback) {
+          throw new Error(data.error || copy.coachFailed);
+        }
+        onMessagesChange((prev) =>
+          prev.map((m) =>
+            m.id === messageId ? { ...m, languageFeedback: data.feedback } : m
+          )
+        );
+      } catch (err) {
+        setChatError(err instanceof Error ? err.message : copy.coachFailed);
+      } finally {
+        setCoachingIds((prev) => ({ ...prev, [messageId]: false }));
+      }
+    },
+    [copy.coachFailed, interviewConfig, onMessagesChange, providerConfig]
+  );
+
+  const requestNextInterviewerTurn = useCallback(
+    async (history: ChatMessage[]) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const runId = ++streamRunIdRef.current;
+      accumulatedStreamRef.current = '';
+      streamCommittedRef.current = false;
+
+      setIsStreaming(true);
+      setStreamingContent('');
+      setChatError(null);
+
+      let accumulated = '';
+      try {
+        const candidateCount = history.filter((m) => m.role === 'candidate').length;
+        const currentRound = Math.min(interviewConfig.maxRounds, candidateCount + 1);
+
+        const res = await fetch('/api/interview/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            providerConfig,
+            interviewConfig,
+            messages: history,
+            currentRound,
+          }),
+          signal: controller.signal,
+        });
+
+        if (!res.ok || !res.body) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(data.error || `${copy.chatRequestFailed} (HTTP ${res.status})`);
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (controller.signal.aborted) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const { events, remainder } = parseSseBuffer(buffer);
+          buffer = remainder;
+
+          for (const eventData of events) {
+            let parsed: { type?: string; text?: string; error?: string };
+            try {
+              parsed = JSON.parse(eventData) as {
+                type?: string;
+                text?: string;
+                error?: string;
+              };
+            } catch {
+              continue;
+            }
+
+            if (parsed.type === 'delta' && parsed.text) {
+              accumulated += parsed.text;
+              accumulatedStreamRef.current = accumulated;
+              setStreamingContent(accumulated);
+            } else if (parsed.type === 'error') {
+              throw new Error(parsed.error || copy.streamError);
+            }
+          }
+        }
+
+        const finalContent = accumulated.trim();
+        if (finalContent && !streamCommittedRef.current && !controller.signal.aborted) {
+          streamCommittedRef.current = true;
+          const msgId = `ai-${Date.now()}`;
+          const aiMsg: ChatMessage = {
+            id: msgId,
+            role: 'interviewer',
+            content: finalContent,
+            timestamp: Date.now(),
+          };
+          onMessagesChange((prev) => [...prev, aiMsg]);
+
+          if (voiceSettings.autoSpeak) {
+            void tts.speak(finalContent, msgId);
+          }
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') {
+          commitPartialInterviewerMessage();
+          return;
+        }
+        setChatError(err instanceof Error ? err.message : copy.chatRequestFailed);
+      } finally {
+        if (streamRunIdRef.current === runId) {
+          setIsStreaming(false);
+          setStreamingContent('');
+        }
+      }
+    },
+    [
+      commitPartialInterviewerMessage,
+      copy.chatRequestFailed,
+      copy.streamError,
+      interviewConfig,
+      onMessagesChange,
+      providerConfig,
+      tts,
+      voiceSettings.autoSpeak,
+    ]
+  );
+
+  const sendCandidateReply = useCallback(
+    async (explicitText?: string) => {
+      const content = (explicitText ?? inputTextRef.current).trim();
+      if (!content || isEvaluating) return;
+
+      tts.stop();
+      if (isStreaming) {
+        abortRef.current?.abort();
+      }
+      const baseHistory = commitPartialInterviewerMessage() ?? latestMessagesRef.current;
+
+      setHintText(null);
+      setInputText('');
+
+      const lastInterviewerQuestion =
+        [...baseHistory].reverse().find((m) => m.role === 'interviewer')?.content ?? '';
+
+      const msgId = `user-${Date.now()}`;
+      const candidateMsg: ChatMessage = {
+        id: msgId,
+        role: 'candidate',
+        content,
+        timestamp: Date.now(),
+      };
+
+      const nextHistory = [...baseHistory, candidateMsg];
+      latestMessagesRef.current = nextHistory;
+      onMessagesChange(() => nextHistory);
+
+      if (
+        interviewConfig.nonNativeCoach?.enabled &&
+        interviewConfig.nonNativeCoach.autoFeedback
+      ) {
+        void runLanguageCoach(msgId, lastInterviewerQuestion, content);
+      }
+
+      await requestNextInterviewerTurn(nextHistory);
+    },
+    [
+      commitPartialInterviewerMessage,
+      interviewConfig.nonNativeCoach,
+      isEvaluating,
+      isStreaming,
+      onMessagesChange,
+      requestNextInterviewerTurn,
+      runLanguageCoach,
+      tts,
+    ]
+  );
+
+  const stt = useSpeechRecognition({
+    engine: voiceSettings.sttEngine,
+    language: interviewConfig.language,
+    autoSendOnSilence: voiceSettings.autoSendOnSilence,
+    errorMessages: copy.voiceErrors,
+    cloudSettings: {
+      baseUrl: voiceSettings.cloudBaseUrl,
+      apiKey: voiceSettings.cloudApiKey,
+      model: voiceSettings.cloudSttModel,
+      fallbackProviderApiKey: fallbackVoiceKey,
+    },
+    onFinalTranscript: handleFinalTranscript,
+    onAutoSend: () => {
+      void sendCandidateReply();
+    },
+  });
+
+  const handleInterruptAndListen = useCallback(() => {
+    tts.stop();
+    if (isStreaming) {
+      abortRef.current?.abort();
+      commitPartialInterviewerMessage();
+      setIsStreaming(false);
+      setStreamingContent('');
+    }
+    setChatError(null);
+    stt.clearError();
+    tts.clearError();
+    void stt.startListening();
+  }, [commitPartialInterviewerMessage, isStreaming, stt, tts]);
+
+  useVoiceActivityDetector({
+    enabled: voiceSettings.bargeInEnabled,
+    active: (tts.isSpeaking || isStreaming) && !stt.isListening && !isEvaluating,
+    onSpeechDetected: handleInterruptAndListen,
+  });
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && (tts.isSpeaking || isStreaming)) {
+        tts.stop();
+        if (isStreaming) {
+          abortRef.current?.abort();
+          commitPartialInterviewerMessage();
+          setIsStreaming(false);
+          setStreamingContent('');
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [commitPartialInterviewerMessage, isStreaming, tts]);
+
+  useEffect(() => {
+    if (!hasAutoStartedRef.current && messages.length === 0) {
+      hasAutoStartedRef.current = true;
+      void requestNextInterviewerTurn([]);
+    }
+  }, [messages.length, requestNextInterviewerTurn]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, streamingContent, hintText]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const handleToggleMic = () => {
+    if (stt.isListening) {
+      stt.stopListening();
+    } else {
+      handleInterruptAndListen();
+    }
+  };
+
+  const handleLanguageSwitch = (nextLang: InterviewLanguage) => {
+    tts.stop();
+    if (stt.isListening) {
+      stt.stopListening();
+    }
+    onInterviewLanguageChange(nextLang);
+  };
+
+  const handleFetchHint = async () => {
+    if (loadingHint || messages.length === 0) return;
+    setLoadingHint(true);
+    setChatError(null);
+    try {
+      const res = await fetch('/api/interview/hint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerConfig,
+          interviewConfig,
+          messages,
+        }),
+      });
+      const data = (await res.json()) as { hint?: string; error?: string };
+      if (!res.ok) {
+        setChatError(data.error || copy.hintFailed);
+        return;
+      }
+      setHintText(data.hint || null);
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : copy.hintFailed);
+    } finally {
+      setLoadingHint(false);
+    }
+  };
+
+  const handleTranslateMessage = async (msg: ChatMessage) => {
+    if (msg.translation) {
+      setHiddenTranslations((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }));
+      return;
+    }
+
+    setTranslatingIds((prev) => ({ ...prev, [msg.id]: true }));
+    setChatError(null);
+    try {
+      const res = await fetch('/api/interview/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerConfig,
+          text: msg.content,
+          sourceLanguage: interviewConfig.language,
+          targetLanguage: nativeLanguage,
+        }),
+      });
+      const data = (await res.json()) as {
+        result?: ChatMessage['translation'];
+        error?: string;
+      };
+      if (!res.ok || !data.result) {
+        throw new Error(data.error || copy.translateFailed);
+      }
+      onMessagesChange((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, translation: data.result } : m))
+      );
+      setHiddenTranslations((prev) => ({ ...prev, [msg.id]: false }));
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : copy.translateFailed);
+    } finally {
+      setTranslatingIds((prev) => ({ ...prev, [msg.id]: false }));
+    }
+  };
+
+  const handleExpressLookup = async () => {
+    const trimmed = expressInput.trim();
+    if (!trimmed || expressLoading) return;
+    setExpressLoading(true);
+    setExpressError(null);
+    try {
+      const lastQuestion =
+        [...messages].reverse().find((m) => m.role === 'interviewer')?.content ?? '';
+
+      const res = await fetch('/api/interview/express-helper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerConfig,
+          interviewConfig,
+          roughIdea: trimmed,
+          lastQuestion,
+        }),
+      });
+      const data = (await res.json()) as {
+        result?: ExpressHelperResult;
+        error?: string;
+      };
+      if (!res.ok || !data.result) {
+        throw new Error(data.error || copy.expressHelperFailed);
+      }
+      setExpressResult(data.result);
+    } catch (err) {
+      setExpressError(err instanceof Error ? err.message : copy.expressHelperFailed);
+    } finally {
+      setExpressLoading(false);
+    }
+  };
+
+  const handleInsertPhrase = (expression: string) => {
+    setInputText((prev) => {
+      const sep = prev.trim().length > 0 ? ' ' : '';
+      return `${prev}${sep}${expression}`;
+    });
+    textareaRef.current?.focus();
+  };
+
+  const cycleSpeechSpeed = () => {
+    const idx = QUICK_SPEEDS.findIndex(
+      (spd) => Math.abs(spd - voiceSettings.speechRate) < 0.04
+    );
+    const nextRate = QUICK_SPEEDS[(idx + 1) % QUICK_SPEEDS.length];
+    onVoiceSettingsChange({ ...voiceSettings, speechRate: nextRate });
+  };
+
+  const interviewerTurnCount = messages.filter((m) => m.role === 'interviewer').length;
+  const activeRound = Math.max(
+    1,
+    Math.min(interviewConfig.maxRounds, interviewerTurnCount || 1)
+  );
+
+  const statusLabel = isStreaming
+    ? copy.statusStreaming
+    : tts.isSpeaking
+      ? copy.statusSpeaking
+      : stt.isListening
+        ? copy.statusListening
+        : stt.isTranscribing
+          ? copy.statusTranscribing
+          : copy.statusIdle;
+
+  return (
+    <div className="mx-auto flex h-[calc(100vh-76px)] max-w-5xl flex-col px-4 py-4 sm:px-6">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-slate-900 dark:text-white">
+            {interviewConfig.targetRole}
+          </span>
+          {interviewConfig.company && (
+            <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {interviewConfig.company}
+            </span>
+          )}
+          <span className="rounded-lg bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
+            {copy.roundProgress(activeRound, interviewConfig.maxRounds)}
+          </span>
+          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+            {formatDuration(elapsedSeconds)}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <label className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+            <Languages className="h-3.5 w-3.5 text-brand-500" />
+            <select
+              aria-label={copy.interviewLanguageLabel}
+              value={interviewConfig.language}
+              onChange={(e) => handleLanguageSwitch(e.target.value as InterviewLanguage)}
+              className="cursor-pointer bg-transparent text-xs font-medium outline-none dark:bg-slate-800"
+            >
+              {INTERVIEW_LANGUAGE_OPTIONS.map((lang) => (
+                <option key={lang} value={lang}>
+                  {i18n.interviewLanguages[lang]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => onToggleNonNativeCoach(!nonNativeEnabled)}
+            title={copy.nonNativeToggleLabel}
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              nonNativeEnabled
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{copy.nonNativeBadge}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setExpressOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              expressOpen
+                ? 'border-brand-400 bg-brand-50 text-brand-700 dark:border-brand-700 dark:bg-brand-950/60 dark:text-brand-300'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            }`}
+          >
+            <span>{copy.expressHelperButton}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={cycleSpeechSpeed}
+            className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {copy.speedLabel}: {voiceSettings.speechRate.toFixed(2).replace(/0$/, '')}x
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onVoiceSettingsChange({
+                ...voiceSettings,
+                bargeInEnabled: !voiceSettings.bargeInEnabled,
+              })
+            }
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              voiceSettings.bargeInEnabled
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <Hand className="h-3.5 w-3.5" />
+            <span>
+              {voiceSettings.bargeInEnabled ? copy.bargeInOn : copy.bargeInOff}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onVoiceSettingsChange({
+                ...voiceSettings,
+                autoSpeak: !voiceSettings.autoSpeak,
+              })
+            }
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              voiceSettings.autoSpeak
+                ? 'border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-800 dark:bg-brand-950/50 dark:text-brand-300'
+                : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-400'
+            }`}
+          >
+            {voiceSettings.autoSpeak ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            <span>{voiceSettings.autoSpeak ? copy.autoSpeakOn : copy.autoSpeakOff}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleFetchHint}
+            disabled={loadingHint || isStreaming || messages.length === 0}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            {loadingHint ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+            )}
+            <span>{copy.hintButton}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              tts.stop();
+              stt.stopListening();
+              onFinishInterview();
+            }}
+            disabled={isEvaluating || messages.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-50"
+          >
+            {isEvaluating ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Flag className="h-3.5 w-3.5" />
+            )}
+            <span>{isEvaluating ? copy.evaluatingButton : copy.finishButton}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Live status & Barge-In action strip */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-100/70 px-4 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-4 items-center gap-0.5">
+            {[0, 1, 2, 3].map((bar) => (
+              <span
+                key={bar}
+                style={{ animationDelay: `${bar * 140}ms` }}
+                className={`w-1 rounded-full transition-all ${
+                  tts.isSpeaking || stt.isListening || isStreaming
+                    ? 'h-3.5 animate-wave bg-brand-500'
+                    : 'h-1.5 bg-slate-400 dark:bg-slate-600'
+                }`}
+              />
+            ))}
+          </div>
+          <span>{statusLabel}</span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {(tts.isSpeaking || isStreaming) && (
+            <>
+              <button
+                type="button"
+                onClick={handleInterruptAndListen}
+                disabled={!stt.isSupported}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-rose-700 disabled:opacity-50"
+              >
+                <Mic className="h-3 w-3" />
+                <span>{copy.interruptAndSpeak}</span>
+              </button>
+              {tts.isSpeaking && (
+                <button
+                  type="button"
+                  onClick={tts.stop}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" />
+                  <span>{copy.stopSpeaking}</span>
+                </button>
+              )}
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="text-brand-600 hover:underline dark:text-brand-400"
+          >
+            {i18n.settings.adjustModelVoice}
+          </button>
+        </div>
+      </div>
+
+      {/* Transcript viewport */}
+      <div className="flex-1 space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+        {messages.map((msg, idx) => {
+          const isInterviewer = msg.role === 'interviewer';
+          const isThisSpeaking = tts.speakingMessageId === msg.id && tts.isSpeaking;
+          const isTranslating = Boolean(translatingIds[msg.id]);
+          const showTranslation = Boolean(msg.translation && !hiddenTranslations[msg.id]);
+          const isCoaching = Boolean(coachingIds[msg.id]);
+          const isCoachCollapsed = Boolean(collapsedCoachIds[msg.id]);
+
+          const prevInterviewerQuestion =
+            !isInterviewer
+              ? [...messages.slice(0, idx)]
+                  .reverse()
+                  .find((m) => m.role === 'interviewer')?.content ?? ''
+              : '';
+
+          return (
+            <div key={msg.id} className="space-y-2">
+              <div
+                className={`flex gap-3 ${isInterviewer ? 'justify-start' : 'justify-end'}`}
+              >
+                {isInterviewer && (
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white">
+                    <Bot className="h-4 w-4" />
+                  </div>
+                )}
+
+                <div
+                  className={`max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[78%] ${
+                    isInterviewer
+                      ? 'border border-slate-200 bg-slate-50 text-slate-900 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-100'
+                      : 'bg-brand-600 text-white'
+                  }`}
+                >
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-3 text-[11px] opacity-80">
+                    <span className="font-medium">
+                      {isInterviewer ? copy.speakerInterviewer : copy.speakerCandidate}
+                    </span>
+
+                    {isInterviewer && (
+                      <div className="flex items-center gap-2">
+                        {nonNativeEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => void handleTranslateMessage(msg)}
+                            disabled={isTranslating}
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-slate-200/70 dark:hover:bg-slate-700"
+                          >
+                            {isTranslating ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Languages className="h-3 w-3" />
+                            )}
+                            <span>
+                              {isTranslating
+                                ? copy.translating
+                                : showTranslation
+                                  ? copy.hideTranslation
+                                  : copy.translateButton}
+                            </span>
+                          </button>
+                        )}
+
+                        {tts.isSupported && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                isThisSpeaking
+                                  ? tts.stop()
+                                  : void tts.speak(msg.content, msg.id)
+                              }
+                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-slate-200/70 dark:hover:bg-slate-700"
+                            >
+                              {isThisSpeaking ? (
+                                <>
+                                  <Square className="h-2.5 w-2.5 fill-current" />
+                                  <span>{copy.stopAudioShort}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 className="h-3 w-3" />
+                                  <span>{copy.replayAudio}</span>
+                                </>
+                              )}
+                            </button>
+
+                            {nonNativeEnabled && !isThisSpeaking && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void tts.speak(msg.content, `${msg.id}-slow`, {
+                                    rateOverride: 0.8,
+                                  })
+                                }
+                                className="rounded px-1.5 py-0.5 font-medium hover:bg-slate-200/70 dark:hover:bg-slate-700"
+                              >
+                                {copy.listenSlow}
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <FormattedMessageText text={msg.content} />
+
+                  {isInterviewer && showTranslation && msg.translation && (
+                    <div className="mt-2.5 border-t border-slate-200/80 pt-2 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-200">
+                      <div className="font-semibold text-brand-700 dark:text-brand-300">
+                        {copy.translationLabel}
+                      </div>
+                      <p className="mt-1 leading-relaxed">{msg.translation.translation}</p>
+                      {msg.translation.keyTerms.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <span className="font-medium text-slate-500 dark:text-slate-400">
+                            {copy.keyTermsLabel}:
+                          </span>
+                          {msg.translation.keyTerms.map((term, tIdx) => (
+                            <span
+                              key={tIdx}
+                              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                            >
+                              <strong>{term.term}</strong>: {term.meaning}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {!isInterviewer && (
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                    <User className="h-4 w-4" />
+                  </div>
+                )}
+              </div>
+
+              {/* Candidate non-native language coach panel */}
+              {!isInterviewer && nonNativeEnabled && (
+                <div className="mr-11 flex flex-col items-end">
+                  {isCoaching && (
+                    <div className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>{copy.coachLoading}</span>
+                    </div>
+                  )}
+
+                  {!isCoaching && !msg.languageFeedback && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runLanguageCoach(
+                          msg.id,
+                          prevInterviewerQuestion,
+                          msg.content
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>{copy.coachButton}</span>
+                    </button>
+                  )}
+
+                  {msg.languageFeedback && (
+                    <div className="w-full max-w-[85%] rounded-xl border border-indigo-200/90 bg-indigo-50/60 p-3 text-xs text-slate-800 dark:border-indigo-900/70 dark:bg-indigo-950/30 dark:text-slate-100 sm:max-w-[78%]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                          <span className="font-semibold text-indigo-900 dark:text-indigo-200">
+                            {copy.coachHeading}
+                          </span>
+                          <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                            {copy.fluencyScore(msg.languageFeedback.fluencyScore)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCollapsedCoachIds((prev) => ({
+                              ...prev,
+                              [msg.id]: !prev[msg.id],
+                            }))
+                          }
+                          className="rounded p-0.5 text-slate-500 hover:bg-indigo-100 dark:hover:bg-indigo-900"
+                        >
+                          {isCoachCollapsed ? (
+                            <ChevronDown className="h-4 w-4" />
+                          ) : (
+                            <ChevronUp className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+
+                      {!isCoachCollapsed && (
+                        <div className="mt-2.5 space-y-2.5">
+                          <div className="rounded-lg border border-indigo-200/80 bg-white p-2.5 dark:border-indigo-900/60 dark:bg-slate-900/80">
+                            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                                {copy.polishedLabel}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void tts.speak(
+                                      msg.languageFeedback!.naturalRewrite,
+                                      `coach-${msg.id}-1x`,
+                                      { rateOverride: 1.0 }
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[11px] hover:bg-slate-50 dark:border-slate-700"
+                                >
+                                  <Volume2 className="h-3 w-3" />
+                                  <span>{copy.listenNormal}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void tts.speak(
+                                      msg.languageFeedback!.naturalRewrite,
+                                      `coach-${msg.id}-slow`,
+                                      { rateOverride: 0.8 }
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[11px] text-brand-700 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
+                                >
+                                  <Volume2 className="h-3 w-3" />
+                                  <span>{copy.listenSlow}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onSavePhrase({
+                                      expression: msg.languageFeedback!.naturalRewrite,
+                                      original: msg.content,
+                                      meaning: msg.languageFeedback!.tip,
+                                      language: interviewConfig.language,
+                                      targetRole: interviewConfig.targetRole,
+                                    })
+                                  }
+                                  disabled={isPhraseSaved(
+                                    msg.languageFeedback.naturalRewrite
+                                  )}
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[11px] hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700"
+                                >
+                                  {isPhraseSaved(msg.languageFeedback.naturalRewrite) ? (
+                                    <>
+                                      <BookmarkCheck className="h-3 w-3 text-emerald-500" />
+                                      <span>{copy.savedPhrase}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Bookmark className="h-3 w-3" />
+                                      <span>{copy.savePhrase}</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                            <p className="leading-relaxed text-slate-900 dark:text-slate-100">
+                              {msg.languageFeedback.naturalRewrite}
+                            </p>
+                          </div>
+
+                          {msg.languageFeedback.upgrades.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="font-semibold text-slate-700 dark:text-slate-200">
+                                {copy.upgradesLabel}
+                              </div>
+                              {msg.languageFeedback.upgrades.map((up, uIdx) => (
+                                <div
+                                  key={uIdx}
+                                  className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-indigo-200/70 bg-white/80 px-2.5 py-1.5 dark:border-indigo-900/50 dark:bg-slate-900/60"
+                                >
+                                  <div className="space-y-0.5">
+                                    <div>
+                                      {up.original && (
+                                        <span className="mr-1.5 text-slate-400 line-through">
+                                          {up.original}
+                                        </span>
+                                      )}
+                                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                        → {up.improved}
+                                      </span>
+                                    </div>
+                                    {up.explanation && (
+                                      <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                                        {up.explanation}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void tts.speak(
+                                          up.improved,
+                                          `up-${msg.id}-${uIdx}`,
+                                          { rateOverride: 0.85 }
+                                        )
+                                      }
+                                      className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] hover:bg-slate-50 dark:border-slate-700"
+                                    >
+                                      {copy.listenSlow}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onSavePhrase({
+                                          expression: up.improved,
+                                          original: up.original,
+                                          meaning: up.explanation,
+                                          language: interviewConfig.language,
+                                          targetRole: interviewConfig.targetRole,
+                                        })
+                                      }
+                                      disabled={isPhraseSaved(up.improved)}
+                                      className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700"
+                                    >
+                                      {isPhraseSaved(up.improved)
+                                        ? copy.savedPhrase
+                                        : copy.savePhrase}
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {msg.languageFeedback.tip && (
+                            <p className="text-[11px] text-indigo-900 dark:text-indigo-200">
+                              <strong>{copy.tipLabel}</strong> {msg.languageFeedback.tip}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {isStreaming && (
+          <div className="flex justify-start gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white">
+              <Bot className="h-4 w-4" />
+            </div>
+            <div className="max-w-[85%] rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-100 sm:max-w-[78%]">
+              <div className="mb-1 text-[11px] font-medium opacity-75">
+                {copy.speakerInterviewer}
+              </div>
+              {streamingContent ? (
+                <FormattedMessageText text={streamingContent} />
+              ) : (
+                <div className="flex items-center gap-2 text-sm text-slate-500">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{copy.preparingQuestion}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {hintText && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-100">
+            <div className="mb-1.5 flex items-center justify-between font-semibold">
+              <span className="flex items-center gap-1.5">
+                <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                {copy.hintCardTitle}
+              </span>
+              <button
+                type="button"
+                onClick={() => setHintText(null)}
+                className="rounded p-0.5 hover:bg-amber-200/50 dark:hover:bg-amber-900"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="whitespace-pre-wrap leading-relaxed">{hintText}</div>
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Live "How to Say..." Express Helper Drawer */}
+      {expressOpen && (
+        <div className="mt-2.5 rounded-2xl border border-brand-200 bg-brand-50/60 p-3.5 text-xs shadow-sm dark:border-brand-900 dark:bg-slate-900">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div>
+              <div className="font-semibold text-slate-900 dark:text-white">
+                {copy.expressHelperTitle}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {copy.expressHelperSubtitle}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExpressOpen(false)}
+              className="rounded p-1 text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={expressInput}
+              onChange={(e) => setExpressInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleExpressLookup();
+                }
+              }}
+              placeholder={copy.expressHelperPlaceholder}
+              className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <button
+              type="button"
+              onClick={() => void handleExpressLookup()}
+              disabled={expressLoading || !expressInput.trim()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-1.5 font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+            >
+              {expressLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>
+                {expressLoading ? copy.expressHelperLoading : copy.expressHelperSubmit}
+              </span>
+            </button>
+          </div>
+
+          {expressError && (
+            <p className="mt-2 text-rose-600 dark:text-rose-400">{expressError}</p>
+          )}
+
+          {expressResult && (
+            <div className="mt-3 space-y-2">
+              {expressResult.suggestions.map((sug, sIdx) => (
+                <div
+                  key={sIdx}
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-800/80"
+                >
+                  <div className="flex-1 space-y-0.5">
+                    <span className="inline-block rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-300">
+                      {sug.style}
+                    </span>
+                    <p className="font-medium text-slate-900 dark:text-white">
+                      {sug.expression}
+                    </p>
+                    {sug.note && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {sug.note}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void tts.speak(sug.expression, `exp-${sIdx}-1x`, {
+                          rateOverride: 1.0,
+                        })
+                      }
+                      className="rounded border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-50 dark:border-slate-700"
+                    >
+                      {copy.listenNormal}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void tts.speak(sug.expression, `exp-${sIdx}-slow`, {
+                          rateOverride: 0.8,
+                        })
+                      }
+                      className="rounded border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] text-brand-700 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
+                    >
+                      {copy.listenSlow}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleInsertPhrase(sug.expression)}
+                      className="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900"
+                    >
+                      {copy.expressHelperInsert}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSavePhrase({
+                          expression: sug.expression,
+                          meaning: sug.note,
+                          language: interviewConfig.language,
+                          targetRole: interviewConfig.targetRole,
+                        })
+                      }
+                      disabled={isPhraseSaved(sug.expression)}
+                      className="rounded border border-slate-200 px-2 py-1 text-[11px] disabled:opacity-60 dark:border-slate-700"
+                    >
+                      {isPhraseSaved(sug.expression) ? copy.savedPhrase : copy.savePhrase}
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              {expressResult.keyVocabulary.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    {copy.expressHelperVocab}:
+                  </span>
+                  {expressResult.keyVocabulary.map((vocab, vIdx) => (
+                    <span
+                      key={vIdx}
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800"
+                    >
+                      <strong>{vocab.term}</strong> — {vocab.meaning}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {(chatError || stt.error || tts.error) && (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
+          <span>{chatError || stt.error || tts.error}</span>
+          <div className="flex items-center gap-2">
+            {chatError && (
+              <button
+                type="button"
+                onClick={() => void requestNextInterviewerTurn(messages)}
+                className="rounded-lg bg-rose-600 px-2.5 py-1 font-medium text-white hover:bg-rose-700"
+              >
+                {copy.retry}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setChatError(null);
+                stt.clearError();
+                tts.clearError();
+              }}
+              className="underline"
+            >
+              {copy.dismiss}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {stt.interimTranscript && (
+        <div className="mt-2 rounded-xl border border-brand-200 bg-brand-50/70 px-3.5 py-1.5 text-xs text-brand-800 dark:border-brand-800 dark:bg-brand-950/40 dark:text-brand-200">
+          {copy.liveTranscriptPrefix}
+          {stt.interimTranscript}
+        </div>
+      )}
+
+      <div className="mt-3 flex items-end gap-2.5 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <button
+          type="button"
+          onClick={handleToggleMic}
+          disabled={!stt.isSupported || stt.isTranscribing || isEvaluating}
+          title={
+            stt.isSupported
+              ? stt.isListening
+                ? copy.micStopTitle
+                : copy.micStartTitle
+              : copy.micUnsupportedTitle
+          }
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
+            stt.isListening
+              ? 'animate-pulse bg-rose-600 text-white shadow-md shadow-rose-600/30 hover:bg-rose-700'
+              : 'bg-slate-100 text-slate-700 hover:bg-brand-50 hover:text-brand-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-brand-950'
+          }`}
+        >
+          {stt.isTranscribing ? (
+            <Loader2 className="h-5 w-5 animate-spin" />
+          ) : stt.isListening ? (
+            <MicOff className="h-5 w-5" />
+          ) : (
+            <Mic className="h-5 w-5" />
+          )}
+        </button>
+
+        <textarea
+          ref={textareaRef}
+          value={inputText}
+          onChange={(e) => setInputText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void sendCandidateReply();
+            }
+          }}
+          placeholder={
+            stt.isListening ? copy.composerListeningPlaceholder : copy.composerPlaceholder
+          }
+          rows={2}
+          className="max-h-40 flex-1 resize-none bg-transparent py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400 dark:text-slate-100"
+        />
+
+        <button
+          type="button"
+          onClick={() => void sendCandidateReply()}
+          disabled={!inputText.trim() || isEvaluating}
+          className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <Send className="h-4 w-4" />
+          <span className="hidden sm:inline">{copy.send}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
