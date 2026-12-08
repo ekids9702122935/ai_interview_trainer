@@ -9,6 +9,12 @@ import {
   resolveVoiceCloudConfig,
 } from '@/lib/llm/resolve-config';
 import {
+  buildFastGeminiThinkingConfig,
+  isThinkingConfigRejectedError,
+  isThinkingConfigSuppressed,
+  markThinkingConfigUnsupported,
+} from '@/lib/llm/thinking';
+import {
   extractJsonObject,
   LANGUAGE_DISPLAY_NAMES,
 } from '@/lib/prompts/interview';
@@ -67,30 +73,20 @@ export async function POST(request: Request) {
       const base64Audio = Buffer.from(arrayBuffer).toString('base64');
       const mimeType = audioFile.type?.split(';')[0] || 'audio/webm';
 
-      const prompt = `Transcribe this interview candidate audio verbatim.
+      const prompt = `Transcribe the candidate audio verbatim (do not translate non-target languages; preserve mixed EN+ZH or code-switching). Return "" for silence.
+Expected interview language: ${targetLanguageLabel}.
+usedOffTargetLanguage=true only if speaking clearly unintended non-target sentences (technical loanwords are allowed, and Bilingual mode allows EN+ZH).
+speakerNeed: "did_not_understand" | "stuck_expression" | "accidental_language_switch" | "normal".
+JSON only: {"transcript":"","detectedLanguage":"English|Traditional Chinese|Simplified Chinese|Mixed (ZH+EN)|Japanese|Korean|Spanish|French|German|Unknown","usedOffTargetLanguage":false,"speakerNeed":"normal"}`;
 
-Rules:
-1. Transcribe the EXACT words and language(s) actually spoken by the speaker. If they speak Mandarin/Traditional Chinese, Taiwanese, Japanese, Korean, English, or mix languages (code-switching), preserve every language verbatim — DO NOT translate non-target speech into the target language.
-2. Ignore silence; if there is no clear speech, return "".
-3. Target expected interview language: ${targetLanguageLabel}.
-4. Set "usedOffTargetLanguage" to true ONLY if the candidate used a clearly unintended language relative to the expected interview language (for example, speaking full Chinese sentences or Chinese fillers when expected to speak English, unless Bilingual mode is active). Normal technical loanwords (e.g. Kubernetes, React, API) inside another language do NOT count as off-target.
-5. Set "speakerNeed" to one of:
-   - "did_not_understand": candidate indicates they didn't understand, missed the question, or asked to repeat/rephrase
-   - "stuck_expression": candidate explicitly struggles to express an idea in the target language or asks how to say something
-   - "accidental_language_switch": candidate accidentally replied in a different language (e.g. Chinese in an English interview)
-   - "normal": standard interview answer
+      const timeoutMs = audioFile.size > 400_000 ? 60000 : 35000;
+      const cacheKey = `${resolved.baseUrl}|${model}`;
+      const thinkingConfig = !isThinkingConfigSuppressed(cacheKey)
+        ? buildFastGeminiThinkingConfig(model)
+        : undefined;
 
-Return strictly valid JSON:
-{
-  "transcript": "exact spoken words verbatim",
-  "detectedLanguage": "English | Traditional Chinese | Simplified Chinese | Mixed (ZH+EN) | Japanese | Korean | Spanish | French | German | Unknown",
-  "usedOffTargetLanguage": false,
-  "speakerNeed": "normal"
-}`;
-
-      const response = await fetch(
-        `${resolved.baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
-        {
+      const callGeminiStt = (withThinking: boolean) =>
+        fetch(`${resolved.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -113,12 +109,22 @@ Return strictly valid JSON:
             ],
             generationConfig: {
               temperature: 0.1,
+              maxOutputTokens: 1024,
               responseMimeType: 'application/json',
+              ...(withThinking && thinkingConfig ? { thinkingConfig } : {}),
             },
           }),
-          signal: AbortSignal.any([request.signal, AbortSignal.timeout(45000)]),
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]),
+        });
+
+      let response = await callGeminiStt(Boolean(thinkingConfig));
+      if (!response.ok && thinkingConfig) {
+        const clonedText = await response.clone().text().catch(() => '');
+        if (isThinkingConfigRejectedError(response.status, clonedText)) {
+          markThinkingConfigUnsupported(cacheKey);
+          response = await callGeminiStt(false);
         }
-      );
+      }
 
       if (!response.ok) {
         const detail = await response.text().catch(() => '');
@@ -227,9 +233,23 @@ Return strictly valid JSON:
     return NextResponse.json({ text: data.text?.trim() ?? '' });
   } catch (err) {
     if (err instanceof ProviderConfigurationError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return NextResponse.json({ error: err.message }, { status: errorStatus(err) });
+    }
+    const errName = (err as { name?: string })?.name;
+    if (errName === 'TimeoutError' || errName === 'AbortError') {
+      return NextResponse.json(
+        {
+          error:
+            'Speech transcription timed out. Click Retry Transcription below to retry without re-recording.',
+        },
+        { status: 504 }
+      );
     }
     const message = err instanceof Error ? err.message : 'Cloud speech-to-text failed';
     return NextResponse.json({ error: message }, { status: 500 });
   }
+}
+
+function errorStatus(err: ProviderConfigurationError): number {
+  return err.status || 400;
 }

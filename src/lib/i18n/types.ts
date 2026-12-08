@@ -252,6 +252,10 @@ export interface Messages {
     retry: string;
     dismiss: string;
     liveTranscriptPrefix: string;
+    recordingBanner: (seconds: number) => string;
+    transcribingBanner: (seconds: number) => string;
+    retryTranscription: string;
+    emptyAudioNotice: string;
     micStopTitle: string;
     micStartTitle: string;
     micUnsupportedTitle: string;

@@ -266,6 +266,10 @@ export const jaMessages: Messages = {
     retry: '再試行',
     dismiss: '閉じる',
     liveTranscriptPrefix: '認識中: ',
+    recordingBanner: (seconds) => `録音中（${seconds}秒）— 話し終えたら赤いマイクボタンで停止`,
+    transcribingBanner: (seconds) => `音声を文字起こししています...（${seconds}秒）`,
+    retryTranscription: '文字起こしを再試行',
+    emptyAudioNotice: '音声が検出されませんでした。マイク設定を確認して再度お試しください。',
     micStopTitle: 'クリックして音声入力を停止',
     micStartTitle: 'クリックしてAIを停止し音声で回答',
     micUnsupportedTitle:

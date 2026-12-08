@@ -268,6 +268,10 @@ export const enMessages: Messages = {
     retry: 'Retry',
     dismiss: 'Dismiss',
     liveTranscriptPrefix: 'Listening: ',
+    recordingBanner: (seconds) => `Recording (${seconds}s) — click the red Stop button when finished`,
+    transcribingBanner: (seconds) => `Transcribing your speech... (${seconds}s)`,
+    retryTranscription: 'Retry Transcription',
+    emptyAudioNotice: 'No audio was captured. Please check your microphone and try speaking again.',
     micStopTitle: 'Click to stop voice input',
     micStartTitle: 'Click to interrupt AI and answer by voice',
     micUnsupportedTitle:

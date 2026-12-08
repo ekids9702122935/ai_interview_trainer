@@ -91,16 +91,23 @@ export function useSpeechRecognition({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [transcribingSeconds, setTranscribingSeconds] = useState(0);
+  const [hasRetryableAudio, setHasRetryableAudio] = useState(false);
 
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const lastFailedBlobRef = useRef<Blob | null>(null);
+  const interimTranscriptRef = useRef('');
   const silenceTimerRef = useRef<number | null>(null);
   const vadIntervalRef = useRef<number | null>(null);
   const vadAudioContextRef = useRef<AudioContext | null>(null);
   const hasFinalInTurnRef = useRef(false);
 
+  const engineRef = useRef(engine);
+  const languageRef = useRef(language);
   const onFinalRef = useRef(onFinalTranscript);
   const onAutoSendRef = useRef(onAutoSend);
   const autoSendRef = useRef(autoSendOnSilence);
@@ -108,6 +115,14 @@ export function useSpeechRecognition({
   const geminiSettingsRef = useRef(geminiSettings);
   const cloudSettingsRef = useRef(cloudSettings);
   const errorMessagesRef = useRef(errorMessages);
+
+  useEffect(() => {
+    engineRef.current = engine;
+  }, [engine]);
+
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   useEffect(() => {
     onFinalRef.current = onFinalTranscript;
@@ -151,6 +166,28 @@ export function useSpeechRecognition({
     }
   }, [engine]);
 
+  useEffect(() => {
+    if (!isListening) {
+      setRecordingSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setRecordingSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isListening]);
+
+  useEffect(() => {
+    if (!isTranscribing) {
+      setTranscribingSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setTranscribingSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isTranscribing]);
+
   const clearSilenceTimer = useCallback(() => {
     if (silenceTimerRef.current !== null) {
       window.clearTimeout(silenceTimerRef.current);
@@ -175,6 +212,108 @@ export function useSpeechRecognition({
     }
   }, []);
 
+  const transcribeAudioBlob = useCallback(async (blob: Blob) => {
+    const activeEngine = engineRef.current;
+    const normalizedLang = normalizeInterviewLanguage(languageRef.current);
+    const latestErrs = errorMessagesRef.current;
+
+    setIsTranscribing(true);
+    setError(null);
+
+    try {
+      const form = new FormData();
+      form.append('audio', blob, 'speech.webm');
+      form.append('language', normalizedLang);
+
+      if (activeEngine === 'gemini') {
+        form.append('engine', 'gemini');
+        if (geminiSettingsRef.current?.baseUrl) {
+          form.append('geminiBaseUrl', geminiSettingsRef.current.baseUrl);
+        }
+        if (geminiSettingsRef.current?.apiKey) {
+          form.append('geminiApiKey', geminiSettingsRef.current.apiKey);
+        }
+        if (geminiSettingsRef.current?.fallbackProviderApiKey) {
+          form.append(
+            'fallbackProviderApiKey',
+            geminiSettingsRef.current.fallbackProviderApiKey
+          );
+        }
+        if (geminiSettingsRef.current?.model) {
+          form.append('model', geminiSettingsRef.current.model);
+        }
+      } else {
+        form.append('engine', 'cloud');
+        if (normalizedLang === 'bilingual-en-zh') {
+          form.append('autoDetectLanguage', 'true');
+        }
+        if (cloudSettingsRef.current?.baseUrl) {
+          form.append('cloudBaseUrl', cloudSettingsRef.current.baseUrl);
+        }
+        if (cloudSettingsRef.current?.apiKey) {
+          form.append('cloudApiKey', cloudSettingsRef.current.apiKey);
+        }
+        if (cloudSettingsRef.current?.fallbackProviderApiKey) {
+          form.append(
+            'fallbackProviderApiKey',
+            cloudSettingsRef.current.fallbackProviderApiKey
+          );
+        }
+        if (cloudSettingsRef.current?.model) {
+          form.append('model', cloudSettingsRef.current.model);
+        }
+      }
+
+      const res = await fetch('/api/voice/stt', {
+        method: 'POST',
+        body: form,
+      });
+      const data = (await res.json()) as {
+        text?: string;
+        detectedLanguage?: string;
+        usedOffTargetLanguage?: boolean;
+        speakerNeed?: SpeechTranscriptMeta['speakerNeed'];
+        error?: string;
+      };
+      if (!res.ok) {
+        lastFailedBlobRef.current = blob;
+        setHasRetryableAudio(true);
+        setError(data.error || latestErrs.cloudSttFailed);
+        return;
+      }
+
+      lastFailedBlobRef.current = null;
+      setHasRetryableAudio(false);
+
+      if (data.text) {
+        const meta: SpeechTranscriptMeta | undefined =
+          activeEngine === 'gemini'
+            ? {
+                detectedLanguage: data.detectedLanguage,
+                usedOffTargetLanguage: data.usedOffTargetLanguage,
+                speakerNeed: data.speakerNeed,
+              }
+            : undefined;
+        onFinalRef.current(data.text, meta);
+        if (autoSendRef.current) {
+          onAutoSendRef.current?.();
+        }
+      }
+    } catch (err) {
+      lastFailedBlobRef.current = blob;
+      setHasRetryableAudio(true);
+      setError(err instanceof Error ? err.message : latestErrs.cloudSttUploadFailed);
+    } finally {
+      setIsTranscribing(false);
+    }
+  }, []);
+
+  const retryLastTranscription = useCallback(async () => {
+    const blob = lastFailedBlobRef.current;
+    if (!blob || isTranscribing) return;
+    await transcribeAudioBlob(blob);
+  }, [isTranscribing, transcribeAudioBlob]);
+
   const stopListening = useCallback(() => {
     clearSilenceTimer();
 
@@ -184,15 +323,30 @@ export function useSpeechRecognition({
       } catch {
         // Ignore already-stopped instances
       }
-      recognitionRef.current = null;
+      // Keep recognitionRef until onend fires so trailing words flush cleanly; clear onend fallback safely.
+      const pendingInterim = interimTranscriptRef.current.trim();
+      if (pendingInterim) {
+        interimTranscriptRef.current = '';
+        hasFinalInTurnRef.current = true;
+        onFinalRef.current(pendingInterim);
+      }
+      setIsListening(false);
+      setInterimTranscript('');
+      return;
     }
 
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      // Switch immediately to transcribing state so clicking Stop feels responsive right away.
+      setIsListening(false);
+      setInterimTranscript('');
+      setIsTranscribing(true);
       try {
         mediaRecorderRef.current.stop();
       } catch {
         stopMediaTracks();
+        setIsTranscribing(false);
       }
+      return;
     }
 
     setIsListening(false);
@@ -202,6 +356,9 @@ export function useSpeechRecognition({
   const startListening = useCallback(async () => {
     setError(null);
     setInterimTranscript('');
+    interimTranscriptRef.current = '';
+    lastFailedBlobRef.current = null;
+    setHasRetryableAudio(false);
     hasFinalInTurnRef.current = false;
 
     const errs = errorMessagesRef.current;
@@ -217,7 +374,12 @@ export function useSpeechRecognition({
       }
 
       if (recognitionRef.current) {
-        stopListening();
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // Ignore prior cleanup error
+        }
+        recognitionRef.current = null;
       }
 
       const recognition = new RecognitionCtor();
@@ -240,6 +402,7 @@ export function useSpeechRecognition({
             interim += text;
           }
         }
+        interimTranscriptRef.current = interim;
         setInterimTranscript(interim);
 
         if (autoSendRef.current && (hasFinalInTurnRef.current || interim.trim())) {
@@ -265,6 +428,7 @@ export function useSpeechRecognition({
         } else {
           setError(latestErrs.sttGeneric(event.error));
         }
+        interimTranscriptRef.current = '';
         setIsListening(false);
         setInterimTranscript('');
       };
@@ -272,6 +436,12 @@ export function useSpeechRecognition({
       recognition.onend = () => {
         clearSilenceTimer();
         recognitionRef.current = null;
+        const leftover = interimTranscriptRef.current.trim();
+        if (leftover) {
+          interimTranscriptRef.current = '';
+          hasFinalInTurnRef.current = true;
+          onFinalRef.current(leftover);
+        }
         setIsListening(false);
         setInterimTranscript('');
       };
@@ -288,7 +458,14 @@ export function useSpeechRecognition({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       mediaStreamRef.current = stream;
       audioChunksRef.current = [];
 
@@ -298,9 +475,16 @@ export function useSpeechRecognition({
           ? 'audio/webm'
           : '';
 
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
+      let recorder: MediaRecorder;
+      try {
+        recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
+      } catch {
+        recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+      }
 
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
@@ -317,91 +501,15 @@ export function useSpeechRecognition({
           type: recorder.mimeType || 'audio/webm',
         });
         audioChunksRef.current = [];
-        if (blob.size < 256) return;
-
-        setIsTranscribing(true);
-        const latestErrs = errorMessagesRef.current;
-        try {
-          const form = new FormData();
-          form.append('audio', blob, 'speech.webm');
-          form.append('language', normalizedLang);
-
-          if (engine === 'gemini') {
-            form.append('engine', 'gemini');
-            if (geminiSettingsRef.current?.baseUrl) {
-              form.append('geminiBaseUrl', geminiSettingsRef.current.baseUrl);
-            }
-            if (geminiSettingsRef.current?.apiKey) {
-              form.append('geminiApiKey', geminiSettingsRef.current.apiKey);
-            }
-            if (geminiSettingsRef.current?.fallbackProviderApiKey) {
-              form.append(
-                'fallbackProviderApiKey',
-                geminiSettingsRef.current.fallbackProviderApiKey
-              );
-            }
-            if (geminiSettingsRef.current?.model) {
-              form.append('model', geminiSettingsRef.current.model);
-            }
-          } else {
-            form.append('engine', 'cloud');
-            if (normalizedLang === 'bilingual-en-zh') {
-              form.append('autoDetectLanguage', 'true');
-            }
-            if (cloudSettingsRef.current?.baseUrl) {
-              form.append('cloudBaseUrl', cloudSettingsRef.current.baseUrl);
-            }
-            if (cloudSettingsRef.current?.apiKey) {
-              form.append('cloudApiKey', cloudSettingsRef.current.apiKey);
-            }
-            if (cloudSettingsRef.current?.fallbackProviderApiKey) {
-              form.append(
-                'fallbackProviderApiKey',
-                cloudSettingsRef.current.fallbackProviderApiKey
-              );
-            }
-            if (cloudSettingsRef.current?.model) {
-              form.append('model', cloudSettingsRef.current.model);
-            }
-          }
-
-          const res = await fetch('/api/voice/stt', {
-            method: 'POST',
-            body: form,
-          });
-          const data = (await res.json()) as {
-            text?: string;
-            detectedLanguage?: string;
-            usedOffTargetLanguage?: boolean;
-            speakerNeed?: SpeechTranscriptMeta['speakerNeed'];
-            error?: string;
-          };
-          if (!res.ok) {
-            setError(data.error || latestErrs.cloudSttFailed);
-            return;
-          }
-          if (data.text) {
-            const meta: SpeechTranscriptMeta | undefined =
-              engine === 'gemini'
-                ? {
-                    detectedLanguage: data.detectedLanguage,
-                    usedOffTargetLanguage: data.usedOffTargetLanguage,
-                    speakerNeed: data.speakerNeed,
-                  }
-                : undefined;
-            onFinalRef.current(data.text, meta);
-            if (autoSendRef.current) {
-              onAutoSendRef.current?.();
-            }
-          }
-        } catch (err) {
-          setError(err instanceof Error ? err.message : latestErrs.cloudSttUploadFailed);
-        } finally {
+        if (blob.size < 128) {
           setIsTranscribing(false);
+          return;
         }
+
+        await transcribeAudioBlob(blob);
       };
 
-      recorder.start();
+      recorder.start(1000);
       mediaRecorderRef.current = recorder;
       setIsListening(true);
 
@@ -458,7 +566,7 @@ export function useSpeechRecognition({
       setError(errs.micAccessFailed);
       setIsListening(false);
     }
-  }, [clearSilenceTimer, engine, language, stopListening, stopMediaTracks]);
+  }, [clearSilenceTimer, engine, language, stopListening, stopMediaTracks, transcribeAudioBlob]);
 
   useEffect(() => {
     return () => {
@@ -485,10 +593,14 @@ export function useSpeechRecognition({
     isSupported,
     isListening,
     isTranscribing,
+    recordingSeconds,
+    transcribingSeconds,
+    hasRetryableAudio,
     interimTranscript,
     error,
     clearError: () => setError(null),
     startListening,
     stopListening,
+    retryLastTranscription,
   };
 }

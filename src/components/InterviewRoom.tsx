@@ -2208,6 +2208,15 @@ export function InterviewRoom({
                 {copy.retry}
               </button>
             )}
+            {stt.hasRetryableAudio && !stt.isTranscribing && (
+              <button
+                type="button"
+                onClick={() => void stt.retryLastTranscription()}
+                className="rounded-lg bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-700"
+              >
+                {copy.retryTranscription}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -2223,10 +2232,31 @@ export function InterviewRoom({
         </div>
       )}
 
-      {stt.interimTranscript && (
-        <div className="mt-2 rounded-xl border border-brand-200 bg-brand-50/70 px-3.5 py-1.5 text-xs text-brand-800 dark:border-brand-800 dark:bg-brand-950/40 dark:text-brand-200">
-          {copy.liveTranscriptPrefix}
-          {stt.interimTranscript}
+      {stt.isListening && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/80 px-3.5 py-1.5 text-xs text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-rose-600" />
+            <span>
+              {stt.interimTranscript
+                ? `${copy.liveTranscriptPrefix}${stt.interimTranscript}`
+                : copy.recordingBanner(stt.recordingSeconds)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={stt.stopListening}
+            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+          >
+            <Square className="h-2.5 w-2.5 fill-current" />
+            <span>{copy.stopAudioShort}</span>
+          </button>
+        </div>
+      )}
+
+      {stt.isTranscribing && (
+        <div className="mt-2 flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-1.5 text-xs text-indigo-800 dark:border-indigo-900/70 dark:bg-indigo-950/40 dark:text-indigo-200">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <span>{copy.transcribingBanner(stt.transcribingSeconds)}</span>
         </div>
       )}
 
@@ -2234,7 +2264,7 @@ export function InterviewRoom({
         <button
           type="button"
           onClick={handleToggleMic}
-          disabled={!stt.isSupported || stt.isTranscribing || isEvaluating}
+          disabled={(!stt.isSupported && !stt.isListening) || stt.isTranscribing || isEvaluating}
           title={
             stt.isSupported
               ? stt.isListening

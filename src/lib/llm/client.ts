@@ -1,5 +1,11 @@
 import type { ResolvedProviderConfig } from '@/lib/llm/resolve-config';
 import {
+  buildFastGeminiThinkingConfig,
+  isThinkingConfigRejectedError,
+  isThinkingConfigSuppressed,
+  markThinkingConfigUnsupported,
+} from '@/lib/llm/thinking';
+import {
   extractAnthropicDelta,
   extractGeminiDelta,
   extractOpenAiDelta,
@@ -17,6 +23,7 @@ export interface StreamCompletionParams {
   systemPrompt: string;
   messages: LlmConversationMessage[];
   temperature?: number;
+  fastMode?: boolean;
   signal?: AbortSignal;
 }
 
@@ -170,6 +177,7 @@ export async function streamChatCompletion({
   systemPrompt,
   messages,
   temperature = 0.7,
+  fastMode = true,
   signal,
 }: StreamCompletionParams): Promise<ReadableStream<string>> {
   const combinedSignal = buildTimeoutSignal(signal, 65000);
@@ -177,22 +185,42 @@ export async function streamChatCompletion({
   if (config.provider === 'gemini') {
     const endpoint = `${config.baseUrl}/models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`;
     const normalized = normalizeAlternatingMessages(messages, 'model');
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': config.apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: normalized.map((msg) => ({
-          role: msg.role === 'model' ? 'model' : 'user',
-          parts: [{ text: msg.content }],
-        })),
-        generationConfig: { temperature },
-      }),
-      signal: combinedSignal,
-    });
+    const cacheKey = `${config.baseUrl}|${config.model}`;
+    const thinkingConfig =
+      fastMode && !isThinkingConfigSuppressed(cacheKey)
+        ? buildFastGeminiThinkingConfig(config.model)
+        : undefined;
+
+    const sendGeminiStream = (withThinking: boolean) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': config.apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: normalized.map((msg) => ({
+            role: msg.role === 'model' ? 'model' : 'user',
+            parts: [{ text: msg.content }],
+          })),
+          generationConfig: {
+            temperature,
+            maxOutputTokens: 512,
+            ...(withThinking && thinkingConfig ? { thinkingConfig } : {}),
+          },
+        }),
+        signal: combinedSignal,
+      });
+
+    let response = await sendGeminiStream(Boolean(thinkingConfig));
+    if (!response.ok && thinkingConfig) {
+      const clonedText = await response.clone().text().catch(() => '');
+      if (isThinkingConfigRejectedError(response.status, clonedText)) {
+        markThinkingConfigUnsupported(cacheKey);
+        response = await sendGeminiStream(false);
+      }
+    }
 
     if (!response.ok || !response.body) {
       throw new UpstreamLlmError(await extractErrorDetail(response), response.status || 502);
@@ -269,33 +297,52 @@ export async function generateCompletion({
   temperature = 0.3,
   jsonMode = false,
   maxTokens = 2400,
+  fastMode,
   signal,
 }: GenerateCompletionParams): Promise<string> {
   const combinedSignal = buildTimeoutSignal(signal, 65000);
+  const useFastThinking = fastMode ?? maxTokens <= 1800;
 
   if (config.provider === 'gemini') {
     const endpoint = `${config.baseUrl}/models/${encodeURIComponent(config.model)}:generateContent`;
     const normalized = normalizeAlternatingMessages(messages, 'model');
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': config.apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: normalized.map((msg) => ({
-          role: msg.role === 'model' ? 'model' : 'user',
-          parts: [{ text: msg.content }],
-        })),
-        generationConfig: {
-          temperature,
-          maxOutputTokens: maxTokens,
-          ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+    const cacheKey = `${config.baseUrl}|${config.model}`;
+    const thinkingConfig =
+      useFastThinking && !isThinkingConfigSuppressed(cacheKey)
+        ? buildFastGeminiThinkingConfig(config.model)
+        : undefined;
+
+    const sendGeminiGenerate = (withThinking: boolean) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': config.apiKey,
         },
-      }),
-      signal: combinedSignal,
-    });
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: normalized.map((msg) => ({
+            role: msg.role === 'model' ? 'model' : 'user',
+            parts: [{ text: msg.content }],
+          })),
+          generationConfig: {
+            temperature,
+            maxOutputTokens: maxTokens,
+            ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+            ...(withThinking && thinkingConfig ? { thinkingConfig } : {}),
+          },
+        }),
+        signal: combinedSignal,
+      });
+
+    let response = await sendGeminiGenerate(Boolean(thinkingConfig));
+    if (!response.ok && thinkingConfig) {
+      const clonedText = await response.clone().text().catch(() => '');
+      if (isThinkingConfigRejectedError(response.status, clonedText)) {
+        markThinkingConfigUnsupported(cacheKey);
+        response = await sendGeminiGenerate(false);
+      }
+    }
 
     if (!response.ok) {
       throw new UpstreamLlmError(await extractErrorDetail(response), response.status || 502);
