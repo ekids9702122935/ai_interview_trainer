@@ -10,10 +10,13 @@ import {
   parsePcmMimeType,
   splitIntoBalancedSpeechChunks,
   splitIntoSpeakableSentences,
+  trimLeadingPcmSilence,
   trimPcmSilence,
+  trimTrailingPcmSilence,
   wrapPcmAsWav,
 } from '@/lib/voice/audio-utils';
 import { analyzeCandidateInputLanguage } from '@/lib/voice/language-detect';
+import { int16PcmToFloat32 } from '@/lib/voice/pcm-stream-player';
 
 describe('audio-utils PCM and WAV wrapping', () => {
   it('identifies raw PCM mime types from Gemini TTS', () => {
@@ -152,6 +155,39 @@ describe('trimPcmSilence & coalesceSpeakableChunks', () => {
       14400 - 9600 + Math.round(sampleRate * 0.025) + Math.round(sampleRate * 0.045);
     expect(trimmedFrames).toBe(expectedFrames);
     expect(trimmedFrames).toBeLessThan(totalFrames);
+  });
+
+  it('trims leading and trailing PCM silence independently for progressive streaming', () => {
+    const totalFrames = 24000;
+    const pcm = new Uint8Array(totalFrames * 2);
+    const view = new DataView(pcm.buffer);
+
+    for (let f = 9600; f < 14400; f += 1) {
+      view.setInt16(f * 2, 1800, true);
+    }
+
+    const trimmedLead = trimLeadingPcmSilence(pcm, 'audio/L16;codec=pcm;rate=24000');
+    const leadFrames = trimmedLead.byteLength / 2;
+    // Leaves tail intact while keeping 20ms lead pad: (24000 - (9600 - 480)) = 14880
+    expect(leadFrames).toBe(totalFrames - (9600 - 480));
+
+    const trimmedTail = trimTrailingPcmSilence(pcm, 'audio/L16;codec=pcm;rate=24000');
+    const tailFrames = trimmedTail.byteLength / 2;
+    // Leaves head intact while keeping 40ms tail pad: (14400 + 960) = 15360
+    expect(tailFrames).toBe(14400 + 960);
+  });
+
+  it('converts Int16LE PCM bytes to Float32 audio samples and safely ignores trailing odd byte', () => {
+    const buf = new Uint8Array(5);
+    const view = new DataView(buf.buffer);
+    view.setInt16(0, -32768, true);
+    view.setInt16(2, 32767, true);
+    buf[4] = 0xff; // trailing odd byte should be ignored
+
+    const samples = int16PcmToFloat32(buf);
+    expect(samples).toHaveLength(2);
+    expect(samples[0]).toBeCloseTo(-1, 5);
+    expect(samples[1]).toBeCloseTo(1, 5);
   });
 
   it('coalesces consecutive short sentences into continuous paragraph blocks', () => {

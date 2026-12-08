@@ -4,8 +4,14 @@ import {
   resolveGeminiTtsConfig,
   resolveVoiceCloudConfig,
 } from '@/lib/llm/resolve-config';
+import { parseSseBuffer } from '@/lib/llm/sse-parser';
 import { voiceTtsRequestSchema } from '@/lib/llm/validation';
-import { isRawPcmMimeType, trimPcmSilence, wrapPcmAsWav } from '@/lib/voice/audio-utils';
+import {
+  isRawPcmMimeType,
+  trimLeadingPcmSilence,
+  trimPcmSilence,
+  wrapPcmAsWav,
+} from '@/lib/voice/audio-utils';
 
 export const runtime = 'nodejs';
 
@@ -25,6 +31,44 @@ interface GeminiGenerateContentResponse {
   error?: {
     message?: string;
   };
+}
+
+function buildGeminiTtsRequestBody(text: string, voiceName: string) {
+  return JSON.stringify({
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text }],
+      },
+    ],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: {
+            voiceName,
+          },
+        },
+      },
+    },
+  });
+}
+
+function extractInlineAudioChunks(payload: GeminiGenerateContentResponse): Array<{
+  bytes: Uint8Array;
+  mimeType: string;
+}> {
+  const parts = payload.candidates?.[0]?.content?.parts ?? [];
+  const results: Array<{ bytes: Uint8Array; mimeType: string }> = [];
+  for (const part of parts) {
+    if (part.inlineData?.data) {
+      results.push({
+        bytes: new Uint8Array(Buffer.from(part.inlineData.data, 'base64')),
+        mimeType: part.inlineData.mimeType || 'audio/L16;codec=pcm;rate=24000',
+      });
+    }
+  }
+  return results;
 }
 
 export async function POST(req: Request) {
@@ -50,6 +94,124 @@ export async function POST(req: Request) {
 
       const model = parsed.data.model || 'gemini-2.5-flash-preview-tts';
       const voiceName = parsed.data.voice || 'Kore';
+      const requestBody = buildGeminiTtsRequestBody(parsed.data.text, voiceName);
+
+      // Progressive streaming path: stream raw PCM audio bytes as SSE audio chunks arrive.
+      if (parsed.data.stream) {
+        const streamRes = await fetch(
+          `${resolved.baseUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': resolved.apiKey,
+            },
+            body: requestBody,
+            signal: AbortSignal.timeout(15000),
+          }
+        );
+
+        if (streamRes.ok && streamRes.body) {
+          const upstreamReader = streamRes.body.getReader();
+          const decoder = new TextDecoder();
+          let sseBuffer = '';
+          let isFirstChunk = true;
+
+          const pcmStream = new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              try {
+                while (true) {
+                  const { done, value } = await upstreamReader.read();
+                  if (done) {
+                    if (sseBuffer.trim()) {
+                      const { events } = parseSseBuffer(`${sseBuffer}\n\n`);
+                      sseBuffer = '';
+                      for (const evt of events) {
+                        try {
+                          const payload = JSON.parse(evt) as GeminiGenerateContentResponse;
+                          for (const chunk of extractInlineAudioChunks(payload)) {
+                            const out =
+                              isFirstChunk && isRawPcmMimeType(chunk.mimeType)
+                                ? trimLeadingPcmSilence(chunk.bytes, chunk.mimeType)
+                                : chunk.bytes;
+                            if (out.byteLength > 0) {
+                              isFirstChunk = false;
+                              controller.enqueue(out);
+                            }
+                          }
+                        } catch {
+                          // Ignore partial JSON tails.
+                        }
+                      }
+                    }
+                    controller.close();
+                    return;
+                  }
+
+                  sseBuffer += decoder.decode(value, { stream: true });
+                  const { events, remainder } = parseSseBuffer(sseBuffer);
+                  sseBuffer = remainder;
+
+                  let emittedAny = false;
+                  for (const evt of events) {
+                    let payload: GeminiGenerateContentResponse;
+                    try {
+                      payload = JSON.parse(evt) as GeminiGenerateContentResponse;
+                    } catch {
+                      continue;
+                    }
+                    for (const chunk of extractInlineAudioChunks(payload)) {
+                      const out =
+                        isFirstChunk && isRawPcmMimeType(chunk.mimeType)
+                          ? trimLeadingPcmSilence(chunk.bytes, chunk.mimeType)
+                          : chunk.bytes;
+                      if (out.byteLength > 0) {
+                        isFirstChunk = false;
+                        emittedAny = true;
+                        controller.enqueue(out);
+                      }
+                    }
+                  }
+
+                  if (emittedAny) {
+                    return;
+                  }
+                }
+              } catch (err) {
+                controller.error(err);
+              }
+            },
+            cancel() {
+              void upstreamReader.cancel().catch(() => {});
+            },
+          });
+
+          return new Response(pcmStream, {
+            status: 200,
+            headers: {
+              'Content-Type': 'audio/L16;codec=pcm;rate=24000',
+              'X-Audio-Format': 'pcm-stream',
+              'Cache-Control': 'no-store',
+            },
+          });
+        }
+
+        // Fall back to standard generateContent only if streaming endpoint isn't supported (400/404).
+        if (streamRes.status !== 400 && streamRes.status !== 404) {
+          const text = await streamRes.text().catch(() => '');
+          return NextResponse.json(
+            {
+              error: `Gemini Neural Voice request failed (${streamRes.status}): ${text.slice(0, 260)}`,
+            },
+            {
+              status:
+                streamRes.status >= 400 && streamRes.status < 600
+                  ? streamRes.status
+                  : 502,
+            }
+          );
+        }
+      }
 
       const response = await fetch(
         `${resolved.baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
@@ -59,25 +221,8 @@ export async function POST(req: Request) {
             'Content-Type': 'application/json',
             'x-goog-api-key': resolved.apiKey,
           },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [{ text: parsed.data.text }],
-              },
-            ],
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: {
-                    voiceName,
-                  },
-                },
-              },
-            },
-          }),
-          signal: AbortSignal.timeout(45000),
+          body: requestBody,
+          signal: AbortSignal.timeout(15000),
         }
       );
 
@@ -90,22 +235,19 @@ export async function POST(req: Request) {
       }
 
       const payload = (await response.json()) as GeminiGenerateContentResponse;
-      const parts = payload.candidates?.[0]?.content?.parts ?? [];
-      const audioPart = parts.find((part) => Boolean(part.inlineData?.data));
+      const chunks = extractInlineAudioChunks(payload);
+      const audioPart = chunks[0];
 
-      if (!audioPart?.inlineData?.data) {
+      if (!audioPart) {
         return NextResponse.json(
           { error: payload.error?.message || 'Gemini Neural Voice returned no audio data.' },
           { status: 502 }
         );
       }
 
-      const rawBytes = new Uint8Array(Buffer.from(audioPart.inlineData.data, 'base64'));
-      const sourceMime = audioPart.inlineData.mimeType || 'audio/L16;codec=pcm;rate=24000';
-
-      if (isRawPcmMimeType(sourceMime)) {
-        const trimmedPcm = trimPcmSilence(rawBytes, sourceMime);
-        const wavBytes = wrapPcmAsWav(trimmedPcm, sourceMime);
+      if (isRawPcmMimeType(audioPart.mimeType)) {
+        const trimmedPcm = trimPcmSilence(audioPart.bytes, audioPart.mimeType);
+        const wavBytes = wrapPcmAsWav(trimmedPcm, audioPart.mimeType);
         return new Response(Buffer.from(wavBytes), {
           status: 200,
           headers: {
@@ -115,10 +257,10 @@ export async function POST(req: Request) {
         });
       }
 
-      return new Response(Buffer.from(rawBytes), {
+      return new Response(Buffer.from(audioPart.bytes), {
         status: 200,
         headers: {
-          'Content-Type': sourceMime,
+          'Content-Type': audioPart.mimeType,
           'Cache-Control': 'no-store',
         },
       });
@@ -143,7 +285,7 @@ export async function POST(req: Request) {
         speed: parsed.data.speed ?? 1.0,
         response_format: 'mp3',
       }),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!response.ok || !response.body) {

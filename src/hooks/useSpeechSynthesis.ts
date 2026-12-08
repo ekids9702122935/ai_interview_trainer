@@ -10,9 +10,13 @@ import type { InterviewLanguage, TtsEngine } from '@/lib/types';
 import {
   cleanTextForSpeech,
   coalesceSpeakableChunks,
+  isRawPcmMimeType,
   splitIntoBalancedSpeechChunks,
   splitIntoSpeakableSentences,
+  trimPcmSilence,
+  wrapPcmAsWav,
 } from '@/lib/voice/audio-utils';
+import { GaplessPcmStreamPlayer } from '@/lib/voice/pcm-stream-player';
 
 export interface UseSpeechSynthesisOptions {
   engine: TtsEngine;
@@ -49,12 +53,6 @@ interface QueuedSentence {
   languageOverride?: InterviewLanguage;
 }
 
-interface PreloadedAudioClip {
-  url: string;
-  audio: HTMLAudioElement;
-  baseSpeed: number;
-}
-
 interface ActiveBrowserUtteranceState {
   fullText: string;
   charOffset: number;
@@ -64,6 +62,8 @@ interface ActiveBrowserUtteranceState {
   preferredVoiceName?: string;
   rateOverride?: number;
 }
+
+const FIRST_AUDIO_WATCHDOG_MS = 8000;
 
 function clampSpeechRate(rate: number): number {
   return Math.max(0.5, Math.min(2, Number.isFinite(rate) ? rate : 1.0));
@@ -161,6 +161,20 @@ function applyPreservesPitch(audio: HTMLAudioElement): void {
   if ('webkitPreservesPitch' in extended) extended.webkitPreservesPitch = true;
 }
 
+function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const chunk of chunks) {
+    total += chunk.byteLength;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
 export function useSpeechSynthesis({
   engine,
   language,
@@ -179,6 +193,7 @@ export function useSpeechSynthesis({
   const [error, setError] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pcmPlayerRef = useRef<GaplessPcmStreamPlayer | null>(null);
   const fetchedAudioBaseSpeedRef = useRef<number>(1.0);
   const objectUrlRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -188,10 +203,10 @@ export function useSpeechSynthesis({
   const isPlayingQueueRef = useRef(false);
   const streamCompletedRef = useRef(true);
   const anyItemEnqueuedRef = useRef(false);
+  const hasPlayedAudioInSessionRef = useRef(false);
   const activeStreamingMessageIdRef = useRef<string | undefined>(undefined);
   const activeStreamingOptionsRef = useRef<SpeakOptions | undefined>(undefined);
-  const preloadedAudioRef = useRef<Map<string, Promise<PreloadedAudioClip>>>(new Map());
-  const preloadedUrlsRef = useRef<Set<string>>(new Set());
+  const preloadedResponsesRef = useRef<Map<string, Promise<Response>>>(new Map());
 
   const browserUtteranceStateRef = useRef<ActiveBrowserUtteranceState | null>(null);
   const resolveBrowserSegmentRef = useRef<(() => void) | null>(null);
@@ -259,6 +274,18 @@ export function useSpeechSynthesis({
     };
   }, [engine]);
 
+  const getPcmPlayer = useCallback((): GaplessPcmStreamPlayer | null => {
+    if (typeof window === 'undefined') return null;
+    if (!pcmPlayerRef.current) {
+      pcmPlayerRef.current = new GaplessPcmStreamPlayer();
+    }
+    return pcmPlayerRef.current;
+  }, []);
+
+  const unlockAudio = useCallback(() => {
+    getPcmPlayer()?.unlock();
+  }, [getPcmPlayer]);
+
   const cleanupCurrentAudioElement = useCallback(() => {
     if (audioRef.current) {
       audioRef.current.onended = null;
@@ -273,21 +300,14 @@ export function useSpeechSynthesis({
     }
   }, []);
 
-  const cleanupAllPreloaded = useCallback(() => {
-    preloadedAudioRef.current.clear();
-    for (const url of preloadedUrlsRef.current) {
-      URL.revokeObjectURL(url);
-    }
-    preloadedUrlsRef.current.clear();
-  }, []);
-
   const stop = useCallback(() => {
     sessionIdRef.current += 1;
     queueRef.current = [];
     isPlayingQueueRef.current = false;
     streamCompletedRef.current = true;
     anyItemEnqueuedRef.current = false;
-    cleanupAllPreloaded();
+    hasPlayedAudioInSessionRef.current = false;
+    preloadedResponsesRef.current.clear();
     browserUtteranceStateRef.current = null;
     if (resolveBrowserSegmentRef.current) {
       const resolve = resolveBrowserSegmentRef.current;
@@ -301,6 +321,7 @@ export function useSpeechSynthesis({
       abortControllerRef.current = null;
     }
 
+    pcmPlayerRef.current?.stop();
     cleanupCurrentAudioElement();
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -310,7 +331,7 @@ export function useSpeechSynthesis({
     setIsSpeaking(false);
     setIsSynthesizing(false);
     setSpeakingMessageId(null);
-  }, [cleanupAllPreloaded, cleanupCurrentAudioElement]);
+  }, [cleanupCurrentAudioElement]);
 
   const ensureSessionAbortSignal = useCallback((): AbortSignal => {
     if (!abortControllerRef.current || abortControllerRef.current.signal.aborted) {
@@ -319,17 +340,18 @@ export function useSpeechSynthesis({
     return abortControllerRef.current.signal;
   }, []);
 
-  const fetchNeuralAudioBlob = useCallback(
-    (
+  const fetchNeuralResponse = useCallback(
+    async (
       text: string,
       activeEngine: 'gemini' | 'cloud',
       effectiveRate: number,
       signal: AbortSignal
-    ): Promise<Blob> => {
+    ): Promise<Response> => {
       const payload =
         activeEngine === 'gemini'
           ? {
               engine: 'gemini' as const,
+              stream: true,
               text: text.slice(0, 4000),
               voice: geminiSettingsRef.current?.voice || 'Kore',
               model: geminiSettingsRef.current?.model || 'gemini-2.5-flash-preview-tts',
@@ -348,20 +370,20 @@ export function useSpeechSynthesis({
               fallbackProviderApiKey: cloudSettingsRef.current?.fallbackProviderApiKey,
             };
 
-      return fetch('/api/voice/tts', {
+      const res = await fetch('/api/voice/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         signal,
-      }).then(async (res) => {
-        if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(
-            data.error || `${errorMessagesRef.current.cloudTtsFailed} (${res.status})`
-          );
-        }
-        return res.blob();
       });
+
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(
+          data.error || `${errorMessagesRef.current.cloudTtsFailed} (${res.status})`
+        );
+      }
+      return res;
     },
     []
   );
@@ -377,6 +399,7 @@ export function useSpeechSynthesis({
       preferredVoiceName: string | undefined,
       rateOverride: number | undefined,
       sessionId: number,
+      onSegmentStart: () => void,
       onSegmentDone: () => void,
       onSegmentError: (errMsg: string) => void
     ) => {
@@ -403,6 +426,11 @@ export function useSpeechSynthesis({
         bcp47,
         preferredVoiceName,
         rateOverride,
+      };
+
+      utterance.onstart = () => {
+        if (restartingForRateRef.current || sessionIdRef.current !== sessionId) return;
+        onSegmentStart();
       };
 
       utterance.onboundary = (event) => {
@@ -436,14 +464,24 @@ export function useSpeechSynthesis({
     []
   );
 
-  const finalizeQueueIfDone = useCallback((sessionId: number) => {
+  const finalizeQueueIfDone = useCallback(async (sessionId: number) => {
     if (sessionIdRef.current !== sessionId) return;
     if (queueRef.current.length > 0 || !streamCompletedRef.current) {
       isPlayingQueueRef.current = false;
       return;
     }
 
+    // Allow scheduled PCM audio chunks to finish playing out cleanly before firing completion.
+    await pcmPlayerRef.current?.waitForDrain();
+    if (sessionIdRef.current !== sessionId) return;
+
+    if (queueRef.current.length > 0 || !streamCompletedRef.current) {
+      isPlayingQueueRef.current = false;
+      return;
+    }
+
     isPlayingQueueRef.current = false;
+    hasPlayedAudioInSessionRef.current = false;
     setIsSpeaking(false);
     setIsSynthesizing(false);
     setSpeakingMessageId(null);
@@ -455,58 +493,88 @@ export function useSpeechSynthesis({
 
   const drainQueueRef = useRef<(sessionId: number) => Promise<void>>(async () => {});
 
-  const preloadNeuralClip = useCallback(
+  const preloadNeuralResponse = useCallback(
     (
       item: QueuedSentence,
       activeEngine: 'gemini' | 'cloud',
       sessionId: number
-    ): Promise<PreloadedAudioClip> => {
+    ): Promise<Response> => {
       const cacheKey = `${sessionId}:${activeEngine}:${item.text}`;
-      const existing = preloadedAudioRef.current.get(cacheKey);
+      const existing = preloadedResponsesRef.current.get(cacheKey);
       if (existing) {
         return existing;
       }
 
       const signal = ensureSessionAbortSignal();
       const effectiveRate = clampSpeechRate(item.rateOverride ?? speechRateRef.current);
-      const baseSpeed = activeEngine === 'gemini' ? 1.0 : effectiveRate;
-
-      const clipPromise = fetchNeuralAudioBlob(item.text, activeEngine, effectiveRate, signal).then(
-        (blob) => {
-          if (signal.aborted || sessionIdRef.current !== sessionId) {
-            throw new DOMException('Aborted', 'AbortError');
-          }
-          const url = URL.createObjectURL(blob);
-          preloadedUrlsRef.current.add(url);
-          const audio = new Audio(url);
-          audio.preload = 'auto';
-          applyPreservesPitch(audio);
-          audio.load();
-          return { url, audio, baseSpeed };
-        }
-      );
-
-      clipPromise.catch(() => {
-        // Consumed when the queued item becomes active; prevent unhandled rejections here.
+      const resPromise = fetchNeuralResponse(item.text, activeEngine, effectiveRate, signal);
+      resPromise.catch(() => {
+        // Consumed when the queued item becomes active; prevent unhandled rejections.
       });
 
-      preloadedAudioRef.current.set(cacheKey, clipPromise);
-      return clipPromise;
+      preloadedResponsesRef.current.set(cacheKey, resPromise);
+      return resPromise;
     },
-    [ensureSessionAbortSignal, fetchNeuralAudioBlob]
+    [ensureSessionAbortSignal, fetchNeuralResponse]
   );
 
   const prefetchAhead = useCallback(
-    (sessionId: number, count = 2) => {
+    (sessionId: number, count = 3) => {
       const activeEngine = engineRef.current;
       if (activeEngine === 'browser' || sessionIdRef.current !== sessionId) return;
 
       const items = queueRef.current.slice(0, count);
       for (const item of items) {
-        void preloadNeuralClip(item, activeEngine, sessionId);
+        void preloadNeuralResponse(item, activeEngine, sessionId);
       }
     },
-    [preloadNeuralClip]
+    [preloadNeuralResponse]
+  );
+
+  const speakBrowserFallbackSegment = useCallback(
+    async (
+      item: QueuedSentence,
+      sessionId: number
+    ): Promise<void> => {
+      const targetLang = normalizeInterviewLanguage(
+        item.languageOverride ?? languageRef.current
+      );
+      const bcp47 = INTERVIEW_LANGUAGE_META[targetLang].bcp47;
+      const effectiveRate = clampSpeechRate(item.rateOverride ?? speechRateRef.current);
+      const preferredVoiceName =
+        item.languageOverride && item.languageOverride !== languageRef.current
+          ? undefined
+          : browserVoiceNameRef.current;
+
+      await new Promise<void>((resolve) => {
+        resolveBrowserSegmentRef.current = () => {
+          resolveBrowserSegmentRef.current = null;
+          resolve();
+        };
+        playBrowserSegment(
+          item.text,
+          0,
+          item.text,
+          bcp47,
+          effectiveRate,
+          item.messageId,
+          preferredVoiceName,
+          item.rateOverride,
+          sessionId,
+          () => {
+            hasPlayedAudioInSessionRef.current = true;
+            setIsSynthesizing(false);
+            setIsSpeaking(true);
+          },
+          () => resolveBrowserSegmentRef.current?.(),
+          (errMsg) => {
+            setError(errMsg);
+            resolveBrowserSegmentRef.current?.();
+          }
+        );
+      });
+    },
+    [playBrowserSegment]
   );
 
   const playNextItemWithPrefetch = useCallback(
@@ -518,51 +586,21 @@ export function useSpeechSynthesis({
 
       const nextItem = queueRef.current.shift();
       if (!nextItem) {
-        cleanupAllPreloaded();
-        finalizeQueueIfDone(sessionId);
+        await finalizeQueueIfDone(sessionId);
         return;
       }
 
       isPlayingQueueRef.current = true;
-      setIsSpeaking(true);
       setSpeakingMessageId(nextItem.messageId ?? null);
 
       const activeEngine = engineRef.current;
-      const targetLang = normalizeInterviewLanguage(
-        nextItem.languageOverride ?? languageRef.current
-      );
-      const bcp47 = INTERVIEW_LANGUAGE_META[targetLang].bcp47;
       const effectiveRate = clampSpeechRate(nextItem.rateOverride ?? speechRateRef.current);
 
       if (activeEngine === 'browser') {
-        const preferredVoiceName =
-          nextItem.languageOverride && nextItem.languageOverride !== languageRef.current
-            ? undefined
-            : browserVoiceNameRef.current;
-
-        await new Promise<void>((resolve) => {
-          resolveBrowserSegmentRef.current = () => {
-            resolveBrowserSegmentRef.current = null;
-            resolve();
-          };
-          playBrowserSegment(
-            nextItem.text,
-            0,
-            nextItem.text,
-            bcp47,
-            effectiveRate,
-            nextItem.messageId,
-            preferredVoiceName,
-            nextItem.rateOverride,
-            sessionId,
-            () => resolveBrowserSegmentRef.current?.(),
-            (errMsg) => {
-              setError(errMsg);
-              resolveBrowserSegmentRef.current?.();
-            }
-          );
-        });
-
+        if (!hasPlayedAudioInSessionRef.current) {
+          setIsSynthesizing(true);
+        }
+        await speakBrowserFallbackSegment(nextItem, sessionId);
         if (sessionIdRef.current === sessionId) {
           await drainQueueRef.current(sessionId);
         }
@@ -570,31 +608,164 @@ export function useSpeechSynthesis({
       }
 
       const cacheKey = `${sessionId}:${activeEngine}:${nextItem.text}`;
-      const clipPromise = preloadNeuralClip(nextItem, activeEngine, sessionId);
-      preloadedAudioRef.current.delete(cacheKey);
+      const responsePromise = preloadNeuralResponse(nextItem, activeEngine, sessionId);
+      preloadedResponsesRef.current.delete(cacheKey);
 
-      // Immediately preload up to the next 3 queued chunks in parallel while clip 1 fetches/plays.
+      // Launch parallel HTTP synthesis for the next queued sentences immediately.
       prefetchAhead(sessionId, 3);
 
+      const canFallbackToBrowser =
+        typeof window !== 'undefined' && 'speechSynthesis' in window;
+      let audioStartedForClip = false;
+      let watchdogTimer: number | null = null;
+      let timedOut = false;
+
       try {
-        setIsSynthesizing(true);
-        const clip = await clipPromise;
-        setIsSynthesizing(false);
+        if (!hasPlayedAudioInSessionRef.current) {
+          setIsSynthesizing(true);
+        }
+
+        const res = canFallbackToBrowser
+          ? await Promise.race([
+              responsePromise,
+              new Promise<never>((_, reject) => {
+                watchdogTimer = window.setTimeout(() => {
+                  timedOut = true;
+                  reject(new Error('TTS_WATCHDOG_TIMEOUT'));
+                }, FIRST_AUDIO_WATCHDOG_MS);
+              }),
+            ])
+          : await responsePromise;
+
+        if (watchdogTimer !== null) {
+          window.clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
 
         if (sessionIdRef.current !== sessionId) {
           return;
         }
 
-        cleanupCurrentAudioElement();
-        preloadedUrlsRef.current.delete(clip.url);
-        objectUrlRef.current = clip.url;
+        const contentType = res.headers.get('content-type') || '';
+        const isPcmStream =
+          activeEngine === 'gemini' &&
+          isRawPcmMimeType(contentType) &&
+          Boolean(res.body);
+        const useDirectWebAudioPcm =
+          isPcmStream && Math.abs(effectiveRate - 1.0) <= 0.07;
 
-        const audio = clip.audio;
+        if (useDirectWebAudioPcm && res.body) {
+          const player = getPcmPlayer();
+          if (player) {
+            if (!hasPlayedAudioInSessionRef.current) {
+              player.beginTurn();
+            } else {
+              player.resetCarry();
+            }
+
+            const reader = res.body.getReader();
+            let gotAnyAudioByte = false;
+
+            while (true) {
+              const readPromise = reader.read();
+              const readResult =
+                !gotAnyAudioByte && canFallbackToBrowser
+                  ? await Promise.race([
+                      readPromise,
+                      new Promise<never>((_, reject) => {
+                        watchdogTimer = window.setTimeout(() => {
+                          timedOut = true;
+                          reject(new Error('TTS_WATCHDOG_TIMEOUT'));
+                        }, FIRST_AUDIO_WATCHDOG_MS);
+                      }),
+                    ])
+                  : await readPromise;
+
+              if (watchdogTimer !== null) {
+                window.clearTimeout(watchdogTimer);
+                watchdogTimer = null;
+              }
+
+              if (sessionIdRef.current !== sessionId) {
+                void reader.cancel().catch(() => {});
+                return;
+              }
+
+              if (readResult.done) break;
+              if (readResult.value && readResult.value.byteLength > 0) {
+                gotAnyAudioByte = true;
+                player.enqueuePcmBytes(
+                  readResult.value,
+                  clampSpeechRate(nextItem.rateOverride ?? speechRateRef.current),
+                  () => {
+                    audioStartedForClip = true;
+                    hasPlayedAudioInSessionRef.current = true;
+                    setIsSynthesizing(false);
+                    setIsSpeaking(true);
+                  }
+                );
+              }
+            }
+
+            if (!gotAnyAudioByte) {
+              throw new Error(errorMessagesRef.current.cloudTtsFailed);
+            }
+
+            // Stream finished downloading: immediately pipeline into next sentence with 0ms gap!
+            if (sessionIdRef.current === sessionId) {
+              await drainQueueRef.current(sessionId);
+            }
+            return;
+          }
+        }
+
+        // Rate-shifted pitch-preserving <audio> path (e.g. 0.8x slow mode or Cloud MP3)
+        let audioBlob: Blob;
+        if (isPcmStream && res.body) {
+          const reader = res.body.getReader();
+          const byteChunks: Uint8Array[] = [];
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (sessionIdRef.current !== sessionId) {
+              void reader.cancel().catch(() => {});
+              return;
+            }
+            if (value && value.byteLength > 0) {
+              byteChunks.push(value);
+            }
+          }
+          const rawPcm = concatUint8Arrays(byteChunks);
+          const trimmed = trimPcmSilence(rawPcm, contentType);
+          const wav = wrapPcmAsWav(trimmed, contentType);
+          const wavCopy = new Uint8Array(wav.byteLength);
+          wavCopy.set(wav);
+          audioBlob = new Blob([wavCopy.buffer], { type: 'audio/wav' });
+        } else {
+          audioBlob = await res.blob();
+        }
+
+        if (sessionIdRef.current !== sessionId) {
+          return;
+        }
+
+        await pcmPlayerRef.current?.waitForDrain();
+        if (sessionIdRef.current !== sessionId) {
+          return;
+        }
+
+        cleanupCurrentAudioElement();
+        const url = URL.createObjectURL(audioBlob);
+        objectUrlRef.current = url;
+
+        const audio = new Audio(url);
+        audio.preload = 'auto';
         audioRef.current = audio;
-        fetchedAudioBaseSpeedRef.current = clip.baseSpeed;
+        const baseSpeed = activeEngine === 'gemini' ? 1.0 : effectiveRate;
+        fetchedAudioBaseSpeedRef.current = baseSpeed;
         applyPreservesPitch(audio);
         audio.playbackRate = clampSpeechRate(
-          (nextItem.rateOverride ?? speechRateRef.current) / clip.baseSpeed
+          (nextItem.rateOverride ?? speechRateRef.current) / baseSpeed
         );
 
         await new Promise<void>((resolve) => {
@@ -607,30 +778,53 @@ export function useSpeechSynthesis({
             setError(errorMessagesRef.current.audioPlayFailed);
             resolve();
           };
-          audio.play().catch((playErr) => {
-            if ((playErr as { name?: string })?.name !== 'AbortError') {
-              setError(
-                playErr instanceof Error
-                  ? playErr.message
-                  : errorMessagesRef.current.audioPlayFailed
-              );
-            }
-            cleanupCurrentAudioElement();
-            resolve();
-          });
+          audio
+            .play()
+            .then(() => {
+              audioStartedForClip = true;
+              hasPlayedAudioInSessionRef.current = true;
+              setIsSynthesizing(false);
+              setIsSpeaking(true);
+            })
+            .catch((playErr) => {
+              if ((playErr as { name?: string })?.name !== 'AbortError') {
+                setError(
+                  playErr instanceof Error
+                    ? playErr.message
+                    : errorMessagesRef.current.audioPlayFailed
+                );
+              }
+              cleanupCurrentAudioElement();
+              resolve();
+            });
         });
 
         if (sessionIdRef.current === sessionId) {
           await drainQueueRef.current(sessionId);
         }
       } catch (err) {
+        if (watchdogTimer !== null) {
+          window.clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
         setIsSynthesizing(false);
+
         if (
-          (err as { name?: string })?.name === 'AbortError' ||
+          ((err as { name?: string })?.name === 'AbortError' && !timedOut) ||
           sessionIdRef.current !== sessionId
         ) {
           return;
         }
+
+        // Fail-safe: fall back seamlessly to built-in browser neural voice if neural TTS stalls/errors.
+        if (!audioStartedForClip && canFallbackToBrowser) {
+          await speakBrowserFallbackSegment(nextItem, sessionId);
+          if (sessionIdRef.current === sessionId) {
+            await drainQueueRef.current(sessionId);
+          }
+          return;
+        }
+
         setError(
           err instanceof Error ? err.message : errorMessagesRef.current.cloudTtsFailed
         );
@@ -638,12 +832,12 @@ export function useSpeechSynthesis({
       }
     },
     [
-      cleanupAllPreloaded,
       cleanupCurrentAudioElement,
       finalizeQueueIfDone,
-      playBrowserSegment,
+      getPcmPlayer,
       prefetchAhead,
-      preloadNeuralClip,
+      preloadNeuralResponse,
+      speakBrowserFallbackSegment,
     ]
   );
 
@@ -655,6 +849,8 @@ export function useSpeechSynthesis({
   useEffect(() => {
     const newRate = clampSpeechRate(speechRate);
     speechRateRef.current = newRate;
+
+    pcmPlayerRef.current?.setPlaybackRate(newRate);
 
     if (audioRef.current) {
       applyPreservesPitch(audioRef.current);
@@ -694,13 +890,14 @@ export function useSpeechSynthesis({
     async (rawText: string, messageId?: string, options?: SpeakOptions) => {
       stop();
       setError(null);
+      unlockAudio();
 
       let chunks: string[];
       if (engineRef.current === 'browser') {
         const rawSentences = splitIntoSpeakableSentences(rawText);
-        chunks = coalesceSpeakableChunks(rawSentences, 260);
+        chunks = coalesceSpeakableChunks(rawSentences, 220);
       } else {
-        chunks = splitIntoBalancedSpeechChunks(rawText, 135, 220);
+        chunks = splitIntoBalancedSpeechChunks(rawText, 55, 130);
       }
 
       if (chunks.length === 0) return;
@@ -721,20 +918,21 @@ export function useSpeechSynthesis({
 
       await drainQueueRef.current(sessionId);
     },
-    [prefetchAhead, stop]
+    [prefetchAhead, stop, unlockAudio]
   );
 
   const beginStreamingSpeech = useCallback(
     (messageId?: string, options?: SpeakOptions) => {
       stop();
       setError(null);
+      unlockAudio();
       streamCompletedRef.current = false;
       anyItemEnqueuedRef.current = false;
       activeStreamingMessageIdRef.current = messageId;
       activeStreamingOptionsRef.current = options;
       setSpeakingMessageId(messageId ?? null);
     },
-    [stop]
+    [stop, unlockAudio]
   );
 
   const enqueueStreamingSentence = useCallback(
@@ -754,7 +952,6 @@ export function useSpeechSynthesis({
       if (!isPlayingQueueRef.current) {
         void drainQueueRef.current(sessionId);
       } else {
-        // Start fetching & decoding newly streamed chunks in parallel before current clip ends!
         prefetchAhead(sessionId, 3);
       }
     },
@@ -765,13 +962,15 @@ export function useSpeechSynthesis({
     streamCompletedRef.current = true;
     const sessionId = sessionIdRef.current;
     if (!isPlayingQueueRef.current && queueRef.current.length === 0) {
-      finalizeQueueIfDone(sessionId);
+      void finalizeQueueIfDone(sessionId);
     }
   }, [finalizeQueueIfDone]);
 
   useEffect(() => {
     return () => {
       stop();
+      pcmPlayerRef.current?.dispose();
+      pcmPlayerRef.current = null;
     };
   }, [stop]);
 
@@ -783,6 +982,7 @@ export function useSpeechSynthesis({
     voices,
     error,
     clearError: () => setError(null),
+    unlockAudio,
     speak,
     beginStreamingSpeech,
     enqueueStreamingSentence,

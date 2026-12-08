@@ -242,6 +242,7 @@ export interface Messages {
     replayAudio: string;
     stopAudioShort: string;
     preparingQuestion: string;
+    showTextNow: string;
     hintCardTitle: string;
     retry: string;
     dismiss: string;

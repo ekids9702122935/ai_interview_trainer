@@ -255,6 +255,7 @@ export const jaMessages: Messages = {
     replayAudio: '再生',
     stopAudioShort: '停止',
     preparingQuestion: '次の質問を準備中...',
+    showTextNow: 'テキストを表示',
     hintCardTitle: '回答のポイントヒント',
     retry: '再試行',
     dismiss: '閉じる',

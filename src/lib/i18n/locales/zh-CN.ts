@@ -254,6 +254,7 @@ export const zhCNMessages: Messages = {
     replayAudio: '朗读',
     stopAudioShort: '停止',
     preparingQuestion: '正在组织下一个问题...',
+    showTextNow: '立即显示文字',
     hintCardTitle: '作答思路提示',
     retry: '重试',
     dismiss: '忽略',

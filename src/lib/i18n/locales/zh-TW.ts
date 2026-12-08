@@ -254,6 +254,7 @@ export const zhTWMessages: Messages = {
     replayAudio: '朗讀',
     stopAudioShort: '停止',
     preparingQuestion: '正在組織下一個問題...',
+    showTextNow: '立即顯示文字',
     hintCardTitle: '作答思路提示',
     retry: '重試',
     dismiss: '忽略',

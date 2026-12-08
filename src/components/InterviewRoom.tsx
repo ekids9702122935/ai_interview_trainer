@@ -197,6 +197,11 @@ export function InterviewRoom({
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [isJoiningStage, setIsJoiningStage] = useState(false);
   const [turnAnswerSeconds, setTurnAnswerSeconds] = useState(0);
+  const [voiceSyncState, setVoiceSyncState] = useState<{
+    msgId: string;
+    visibleChars: number;
+    released: boolean;
+  } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -211,6 +216,10 @@ export function InterviewRoom({
   const joiningTimeoutRef = useRef<number | null>(null);
   const sfxEnabledRef = useRef(sfxEnabled);
   const prevListeningRef = useRef(false);
+  const activeTurnMsgIdRef = useRef<string | null>(null);
+  const voiceSyncFailsafeRef = useRef<number | null>(null);
+  const voiceSyncFracRef = useRef(0);
+  const voiceSyncTargetTextRef = useRef('');
 
   const copy = i18n.interview;
   const nonNativeEnabled = Boolean(interviewConfig.nonNativeCoach?.enabled);
@@ -244,7 +253,19 @@ export function InterviewRoom({
       if (joiningTimeoutRef.current !== null) {
         window.clearTimeout(joiningTimeoutRef.current);
       }
+      if (voiceSyncFailsafeRef.current !== null) {
+        window.clearTimeout(voiceSyncFailsafeRef.current);
+      }
     };
+  }, []);
+
+  const clearVoiceSync = useCallback(() => {
+    if (voiceSyncFailsafeRef.current !== null) {
+      window.clearTimeout(voiceSyncFailsafeRef.current);
+      voiceSyncFailsafeRef.current = null;
+    }
+    voiceSyncFracRef.current = 0;
+    setVoiceSyncState(null);
   }, []);
 
   const triggerJoiningTransition = useCallback((kind: 'join' | 'stage') => {
@@ -406,10 +427,25 @@ export function InterviewRoom({
 
       let accumulated = '';
       const msgId = `ai-${Date.now()}`;
+      activeTurnMsgIdRef.current = msgId;
       let spokenOffset = 0;
       let streamingVoiceStarted = false;
       let hasFlushedFirstChunk = false;
       let pendingSpeechChunk = '';
+
+      if (voiceSettings.autoSpeak && voiceSettings.ttsEngine !== 'browser') {
+        if (voiceSyncFailsafeRef.current !== null) {
+          window.clearTimeout(voiceSyncFailsafeRef.current);
+        }
+        voiceSyncFracRef.current = 0;
+        setVoiceSyncState({ msgId, visibleChars: 0, released: false });
+        voiceSyncFailsafeRef.current = window.setTimeout(() => {
+          voiceSyncFailsafeRef.current = null;
+          setVoiceSyncState(null);
+        }, 3200);
+      } else {
+        clearVoiceSync();
+      }
 
       try {
         const stageCandidateCount = history.filter(
@@ -477,7 +513,7 @@ export function InterviewRoom({
                 if (sentences.length > 0) {
                   spokenOffset = nextOffset;
                   const isBrowserEngine = voiceSettings.ttsEngine === 'browser';
-                  const firstChunkMinUnits = isBrowserEngine ? 110 : 135;
+                  const firstChunkMinUnits = isBrowserEngine ? 45 : 32;
 
                   for (const sentence of sentences) {
                     if (!hasFlushedFirstChunk) {
@@ -495,7 +531,7 @@ export function InterviewRoom({
                       pendingSpeechChunk = normalizeForContinuousSpeech(
                         pendingSpeechChunk ? `${pendingSpeechChunk} ${sentence}` : sentence
                       );
-                      if (measureSpokenUnits(pendingSpeechChunk) >= 175) {
+                      if (measureSpokenUnits(pendingSpeechChunk) >= 105) {
                         tts.enqueueStreamingSentence(pendingSpeechChunk);
                         pendingSpeechChunk = '';
                       }
@@ -555,6 +591,7 @@ export function InterviewRoom({
       }
     },
     [
+      clearVoiceSync,
       commitPartialInterviewerMessage,
       copy.chatRequestFailed,
       copy.streamError,
@@ -576,7 +613,9 @@ export function InterviewRoom({
       const sttMeta = pendingSttMetaRef.current;
       pendingSttMetaRef.current = undefined;
 
+      tts.unlockAudio();
       tts.stop();
+      clearVoiceSync();
       if (isStreaming) {
         abortRef.current?.abort();
       }
@@ -624,6 +663,7 @@ export function InterviewRoom({
       await requestNextInterviewerTurn(nextHistory, curStageIdx);
     },
     [
+      clearVoiceSync,
       commitPartialInterviewerMessage,
       effectiveStages,
       interviewConfig.language,
@@ -678,7 +718,9 @@ export function InterviewRoom({
   }, [isEvaluating, isStreaming, stt, voiceSettings.handsFreeMode]);
 
   const handleInterruptAndListen = useCallback(() => {
+    tts.unlockAudio();
     tts.stop();
+    clearVoiceSync();
     if (isStreaming) {
       abortRef.current?.abort();
       commitPartialInterviewerMessage();
@@ -689,7 +731,7 @@ export function InterviewRoom({
     stt.clearError();
     tts.clearError();
     void stt.startListening();
-  }, [commitPartialInterviewerMessage, isStreaming, stt, tts]);
+  }, [clearVoiceSync, commitPartialInterviewerMessage, isStreaming, stt, tts]);
 
   useVoiceActivityDetector({
     enabled: voiceSettings.bargeInEnabled,
@@ -701,6 +743,7 @@ export function InterviewRoom({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && (tts.isSpeaking || isStreaming)) {
         tts.stop();
+        clearVoiceSync();
         if (isStreaming) {
           abortRef.current?.abort();
           commitPartialInterviewerMessage();
@@ -711,7 +754,7 @@ export function InterviewRoom({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [commitPartialInterviewerMessage, isStreaming, tts]);
+  }, [clearVoiceSync, commitPartialInterviewerMessage, isStreaming, tts]);
 
   const requestNextTurnRef = useRef(requestNextInterviewerTurn);
 
@@ -764,6 +807,64 @@ export function InterviewRoom({
     stt.isListening,
     tts.isSpeaking,
     tts.isSynthesizing,
+  ]);
+
+  const voiceSyncMsgId = voiceSyncState?.msgId;
+  const voiceSyncReleased = voiceSyncState?.released ?? true;
+
+  useEffect(() => {
+    if (!voiceSyncMsgId || voiceSyncReleased) return;
+
+    if (tts.error || chatError) {
+      clearVoiceSync();
+      return;
+    }
+
+    if (!isStreaming && !tts.isSpeaking && !tts.isSynthesizing) {
+      clearVoiceSync();
+      return;
+    }
+
+    if (!tts.isSpeaking) {
+      return;
+    }
+
+    if (voiceSyncFailsafeRef.current !== null) {
+      window.clearTimeout(voiceSyncFailsafeRef.current);
+      voiceSyncFailsafeRef.current = null;
+    }
+
+    const interval = window.setInterval(() => {
+      const targetText = voiceSyncTargetTextRef.current;
+      if (!targetText) return;
+
+      const isCjkHeavy =
+        /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(targetText.slice(0, 40));
+      const charsPerSec = (isCjkHeavy ? 7.5 : 18.5) * Math.max(0.75, voiceSettings.speechRate);
+      voiceSyncFracRef.current += (charsPerSec * 50) / 1000;
+      const step = Math.floor(voiceSyncFracRef.current);
+      if (step < 1) return;
+      voiceSyncFracRef.current -= step;
+
+      setVoiceSyncState((prev) => {
+        if (!prev || prev.msgId !== voiceSyncMsgId || prev.released) return prev;
+        const nextVisible = Math.min(targetText.length, prev.visibleChars + step);
+        if (nextVisible === prev.visibleChars) return prev;
+        return { ...prev, visibleChars: nextVisible };
+      });
+    }, 50);
+
+    return () => window.clearInterval(interval);
+  }, [
+    chatError,
+    clearVoiceSync,
+    isStreaming,
+    tts.error,
+    tts.isSpeaking,
+    tts.isSynthesizing,
+    voiceSettings.speechRate,
+    voiceSyncMsgId,
+    voiceSyncReleased,
   ]);
 
   useEffect(() => {
@@ -923,7 +1024,9 @@ export function InterviewRoom({
 
   const handleAdvanceStage = () => {
     if (safeStageIndex >= effectiveStages.length - 1 || isStreaming || isEvaluating) return;
+    tts.unlockAudio();
     tts.stop();
+    clearVoiceSync();
     stt.stopListening();
     if (isStreaming) {
       abortRef.current?.abort();
@@ -978,9 +1081,23 @@ export function InterviewRoom({
 
   const latestInterviewerText =
     [...messages].reverse().find((m) => m.role === 'interviewer')?.content ?? '';
-  const liveCaptionText = streamingContent.trim()
-    ? streamingContent
-    : latestInterviewerText;
+  const syncedTurnMessage =
+    voiceSyncState && !voiceSyncState.released
+      ? messages.find((m) => m.id === voiceSyncState.msgId)?.content ?? ''
+      : '';
+  const voiceSyncTargetText = syncedTurnMessage || streamingContent;
+  voiceSyncTargetTextRef.current = voiceSyncTargetText;
+
+  const isMaskingActiveTurn =
+    Boolean(voiceSyncState && !voiceSyncState.released) &&
+    (Boolean(streamingContent.trim()) ||
+      messages[messages.length - 1]?.id === voiceSyncState?.msgId);
+
+  const liveCaptionText = isMaskingActiveTurn
+    ? voiceSyncTargetText.slice(0, voiceSyncState?.visibleChars ?? 0)
+    : streamingContent.trim()
+      ? streamingContent
+      : latestInterviewerText;
 
   return (
     <div
@@ -1292,7 +1409,10 @@ export function InterviewRoom({
               {tts.isSpeaking && (
                 <button
                   type="button"
-                  onClick={tts.stop}
+                  onClick={() => {
+                    tts.stop();
+                    clearVoiceSync();
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                 >
                   <Square className="h-2.5 w-2.5 fill-current" />
@@ -1473,7 +1593,32 @@ export function InterviewRoom({
                     )}
                   </div>
 
-                  <FormattedMessageText text={msg.content} />
+                  {isInterviewer &&
+                  voiceSyncState &&
+                  !voiceSyncState.released &&
+                  voiceSyncState.msgId === msg.id ? (
+                    <div className="space-y-2">
+                      {voiceSyncState.visibleChars > 0 ? (
+                        <FormattedMessageText
+                          text={msg.content.slice(0, voiceSyncState.visibleChars)}
+                        />
+                      ) : (
+                        <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-300">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>{copy.statusSynthesizing}</span>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={clearVoiceSync}
+                        className="text-[11px] font-medium text-brand-600 hover:underline dark:text-brand-400"
+                      >
+                        {copy.showTextNow}
+                      </button>
+                    </div>
+                  ) : (
+                    <FormattedMessageText text={msg.content} />
+                  )}
 
                   {isInterviewer && showTranslation && msg.translation && (
                     <div className="mt-2.5 border-t border-slate-200/80 pt-2 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-200">
@@ -1835,7 +1980,35 @@ export function InterviewRoom({
               <div className="mb-1 text-[11px] font-medium opacity-75">
                 {`${activePersona.name} · ${copy.speakerInterviewer}`}
               </div>
-              {streamingContent ? (
+              {voiceSyncState &&
+              !voiceSyncState.released &&
+              voiceSyncState.msgId === activeTurnMsgIdRef.current ? (
+                <div className="space-y-2">
+                  {voiceSyncState.visibleChars > 0 && streamingContent ? (
+                    <FormattedMessageText
+                      text={streamingContent.slice(0, voiceSyncState.visibleChars)}
+                    />
+                  ) : (
+                    <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-300">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>
+                        {tts.isSynthesizing
+                          ? copy.statusSynthesizing
+                          : copy.preparingQuestion}
+                      </span>
+                    </div>
+                  )}
+                  {streamingContent && (
+                    <button
+                      type="button"
+                      onClick={clearVoiceSync}
+                      className="text-[11px] font-medium text-brand-600 hover:underline dark:text-brand-400"
+                    >
+                      {copy.showTextNow}
+                    </button>
+                  )}
+                </div>
+              ) : streamingContent ? (
                 <FormattedMessageText text={streamingContent} />
               ) : (
                 <div className="flex items-center gap-2 text-sm text-slate-500">

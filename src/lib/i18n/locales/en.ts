@@ -257,6 +257,7 @@ export const enMessages: Messages = {
     replayAudio: 'Speak',
     stopAudioShort: 'Stop',
     preparingQuestion: 'Preparing next question...',
+    showTextNow: 'Show text now',
     hintCardTitle: 'Suggested Answering Angles',
     retry: 'Retry',
     dismiss: 'Dismiss',

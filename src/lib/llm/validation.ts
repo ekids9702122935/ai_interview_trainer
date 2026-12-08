@@ -273,6 +273,7 @@ export const voiceTtsRequestSchema = z.object({
   voice: z.string().trim().min(1).max(64).optional(),
   model: z.string().trim().min(1).max(120).optional(),
   speed: z.number().min(0.25).max(4).optional(),
+  stream: z.boolean().optional(),
   geminiBaseUrl: z.string().trim().max(400).optional(),
   geminiApiKey: z.string().trim().max(500).optional(),
   cloudBaseUrl: z.string().trim().max(400).optional(),
