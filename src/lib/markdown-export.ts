@@ -93,11 +93,61 @@ export function exportReportToMarkdown(
     }
   }
 
+  const uiInterview = getMessages(locale).interview;
   lines.push(labels.transcriptHeading, '');
-  messages.forEach((entry) => {
+  messages.forEach((entry, idx) => {
     const speaker =
       entry.role === 'interviewer' ? labels.interviewerSpeaker : labels.candidateSpeaker;
-    lines.push(`**${speaker}**: ${entry.content}`, '');
+    lines.push(`### ${idx + 1}. **${speaker}**`, '', entry.content, '');
+
+    if (entry.translation?.translation) {
+      lines.push(`- **${uiInterview.translationLabel}**: ${entry.translation.translation}`);
+      if (entry.translation.keyTerms.length > 0) {
+        lines.push(
+          `  - **${uiInterview.keyTermsLabel}**: ${entry.translation.keyTerms
+            .map((t) => `${t.term} (${t.meaning})`)
+            .join('; ')}`
+        );
+      }
+      lines.push('');
+    }
+
+    if (entry.hint) {
+      lines.push(`- **${msg.savedHintLabel}**:`, '', entry.hint, '');
+    }
+
+    if (entry.languageAlert?.usedOffTargetLanguage) {
+      lines.push(
+        `- **${uiInterview.offTargetLoggedBadge(entry.languageAlert.detectedLanguage)}**`,
+        ''
+      );
+    }
+
+    if (entry.languageFeedback) {
+      const lf = entry.languageFeedback;
+      lines.push(
+        `- **${uiInterview.coachHeading}** (${uiInterview.fluencyScore(lf.fluencyScore)})`
+      );
+      if (lf.questionClarification) {
+        lines.push(`  - **${uiInterview.questionClarificationLabel}**: ${lf.questionClarification}`);
+      }
+      if (lf.nextStepGuide) {
+        lines.push(`  - **${uiInterview.nextStepGuideLabel}**: ${lf.nextStepGuide}`);
+      }
+      lines.push(`  - **${uiInterview.polishedLabel}**: ${lf.naturalRewrite}`);
+      if (lf.recoveryPhrases && lf.recoveryPhrases.length > 0) {
+        lines.push(`  - **${uiInterview.recoveryPhrasesLabel}**: ${lf.recoveryPhrases.join(' | ')}`);
+      }
+      lf.upgrades.forEach((up) => {
+        lines.push(
+          `  - ${up.original ? `~~${up.original}~~ -> ` : ''}**${up.improved}**${up.explanation ? ` (${up.explanation})` : ''}`
+        );
+      });
+      if (lf.tip) {
+        lines.push(`  - **${uiInterview.tipLabel}** ${lf.tip}`);
+      }
+      lines.push('');
+    }
   });
 
   return lines.join('\n');

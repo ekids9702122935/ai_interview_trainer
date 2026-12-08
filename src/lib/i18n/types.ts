@@ -253,6 +253,13 @@ export interface Messages {
     restartSameConfig: string;
     editSetup: string;
     viewHistory: string;
+    jumpToReplay: string;
+    transcriptReplayHeading: string;
+    transcriptReplaySubheading: string;
+    filterAllTurns: string;
+    filterCoachAndHints: string;
+    savedHintLabel: string;
+    noFilteredTurns: string;
     dimensionsHeading: string;
     dimensionLabels: {
       technicalDepth: string;
@@ -335,6 +342,7 @@ export interface Messages {
     startFirst: string;
     delete: string;
     viewReport: string;
+    savedTurnsBadge: (turns: number, tips: number) => string;
   };
   interviewLanguages: Record<InterviewLanguage, string>;
 }

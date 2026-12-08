@@ -141,6 +141,7 @@ export interface ChatMessage {
   role: 'interviewer' | 'candidate';
   content: string;
   timestamp: number;
+  hint?: string;
   languageFeedback?: LanguageFeedback;
   languageAlert?: CandidateLanguageAlert;
   translation?: TranslationResult;

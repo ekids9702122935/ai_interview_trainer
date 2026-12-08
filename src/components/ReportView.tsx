@@ -1,15 +1,21 @@
 'use client';
 
+import { useState } from 'react';
 import {
   Award,
   Bookmark,
   BookmarkCheck,
+  Bot,
   CheckCircle2,
   Download,
   History,
   Languages,
+  Lightbulb,
+  MessageSquareText,
   RotateCcw,
+  Sparkles,
   TrendingUp,
+  User,
   Volume2,
 } from 'lucide-react';
 import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
@@ -61,8 +67,11 @@ export function ReportView({
   onOpenHistory,
 }: ReportViewProps) {
   const { report, config, durationSeconds, providerLabel } = item;
+  const savedMessages = item.messages ?? [];
   const copy = messages.report;
   const lcCopy = copy.languageCoaching;
+  const ivCopy = messages.interview;
+  const [replayFilter, setReplayFilter] = useState<'all' | 'coaching'>('all');
 
   const tts = useSpeechSynthesis({
     engine: voiceSettings.ttsEngine,
@@ -189,6 +198,18 @@ export function ReportView({
             <History className="h-4 w-4" />
             <span>{copy.viewHistory}</span>
           </button>
+
+          {savedMessages.length > 0 && (
+            <a
+              href="#full-transcript-replay"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 sm:text-sm"
+            >
+              <MessageSquareText className="h-4 w-4" />
+              <span>
+                {copy.jumpToReplay} ({savedMessages.length})
+              </span>
+            </a>
+          )}
         </div>
       </div>
 
@@ -471,6 +492,433 @@ export function ReportView({
           </div>
         )}
       </div>
+
+      {savedMessages.length > 0 && (
+        <div
+          id="full-transcript-replay"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-white">
+                <MessageSquareText className="h-4 w-4 text-brand-500" />
+                <span>{copy.transcriptReplayHeading}</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {copy.transcriptReplaySubheading}
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs dark:border-slate-700 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setReplayFilter('all')}
+                className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                  replayFilter === 'all'
+                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                {copy.filterAllTurns} ({savedMessages.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setReplayFilter('coaching')}
+                className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                  replayFilter === 'coaching'
+                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                {copy.filterCoachAndHints}
+              </button>
+            </div>
+          </div>
+
+          {(() => {
+            const filtered =
+              replayFilter === 'all'
+                ? savedMessages
+                : savedMessages.filter(
+                    (m) =>
+                      Boolean(m.hint) ||
+                      Boolean(m.translation) ||
+                      Boolean(m.languageFeedback) ||
+                      Boolean(m.languageAlert)
+                  );
+
+            if (filtered.length === 0) {
+              return <p className="text-sm text-slate-400">{copy.noFilteredTurns}</p>;
+            }
+
+            return (
+              <div className="space-y-4">
+                {filtered.map((msg, idx) => {
+                  const isInterviewer = msg.role === 'interviewer';
+                  return (
+                    <div
+                      key={msg.id || idx}
+                      className={`rounded-xl border p-4 ${
+                        isInterviewer
+                          ? 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-800/40'
+                          : 'border-indigo-200/80 bg-indigo-50/30 dark:border-indigo-900/50 dark:bg-indigo-950/20'
+                      }`}
+                    >
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold">
+                          <span
+                            className={`flex h-6 w-6 items-center justify-center rounded-lg ${
+                              isInterviewer
+                                ? 'bg-brand-600 text-white'
+                                : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            {isInterviewer ? (
+                              <Bot className="h-3.5 w-3.5" />
+                            ) : (
+                              <User className="h-3.5 w-3.5" />
+                            )}
+                          </span>
+                          <span className="text-slate-800 dark:text-slate-100">
+                            {isInterviewer
+                              ? ivCopy.speakerInterviewer
+                              : ivCopy.speakerCandidate}
+                          </span>
+                        </div>
+
+                        {tts.isSupported && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void tts.speak(msg.content, `replay-${msg.id}-1x`, {
+                                  languageOverride: config.language,
+                                  rateOverride: 1.0,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            >
+                              <Volume2 className="h-3 w-3" />
+                              <span>{lcCopy.listenNormal}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void tts.speak(msg.content, `replay-${msg.id}-08x`, {
+                                  languageOverride: config.language,
+                                  rateOverride: 0.8,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] text-brand-700 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
+                            >
+                              <span>{lcCopy.listenSlow}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800 dark:text-slate-100">
+                        {msg.content}
+                      </p>
+
+                      {msg.translation && (
+                        <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-xs dark:border-slate-700 dark:bg-slate-900/80">
+                          <div className="font-semibold text-brand-700 dark:text-brand-300">
+                            {ivCopy.translationLabel}
+                          </div>
+                          <p className="mt-1 leading-relaxed text-slate-700 dark:text-slate-200">
+                            {msg.translation.translation}
+                          </p>
+                          {msg.translation.keyTerms.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {msg.translation.keyTerms.map((term, tIdx) => (
+                                <span
+                                  key={tIdx}
+                                  className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800"
+                                >
+                                  <strong>{term.term}</strong>: {term.meaning}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {msg.hint && (
+                        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/30 dark:text-amber-100">
+                          <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
+                            <Lightbulb className="h-3.5 w-3.5" />
+                            <span>{copy.savedHintLabel}</span>
+                          </div>
+                          <p className="mt-1 whitespace-pre-wrap leading-relaxed">
+                            {msg.hint}
+                          </p>
+                        </div>
+                      )}
+
+                      {msg.languageAlert && (
+                        <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          <span>
+                            {msg.languageAlert.usedOffTargetLanguage
+                              ? ivCopy.offTargetLoggedBadge(
+                                  msg.languageAlert.detectedLanguage
+                                )
+                              : ivCopy.confusedOrStuckBadge}
+                          </span>
+                        </div>
+                      )}
+
+                      {msg.languageFeedback && (
+                        <div className="mt-3 space-y-2.5 rounded-lg border border-indigo-200/80 bg-white p-3.5 text-xs dark:border-indigo-900/60 dark:bg-slate-900/80">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                            <span className="font-semibold text-indigo-900 dark:text-indigo-200">
+                              {msg.languageAlert?.needsRescue ||
+                              msg.languageFeedback.offTargetLanguage
+                                ? ivCopy.rescueCardHeading
+                                : ivCopy.coachHeading}
+                            </span>
+                            <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                              {ivCopy.fluencyScore(msg.languageFeedback.fluencyScore)}
+                            </span>
+                          </div>
+
+                          {msg.languageFeedback.questionClarification && (
+                            <div className="rounded-lg border border-amber-200/80 bg-amber-50/50 p-2.5 dark:border-amber-900/50 dark:bg-amber-950/20">
+                              <div className="font-semibold text-amber-700 dark:text-amber-300">
+                                {ivCopy.questionClarificationLabel}
+                              </div>
+                              <p className="mt-0.5 leading-relaxed text-slate-700 dark:text-slate-200">
+                                {msg.languageFeedback.questionClarification}
+                              </p>
+                            </div>
+                          )}
+
+                          {msg.languageFeedback.nextStepGuide && (
+                            <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-2.5 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                              <div className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                {ivCopy.nextStepGuideLabel}
+                              </div>
+                              <p className="mt-0.5 leading-relaxed text-slate-700 dark:text-slate-200">
+                                {msg.languageFeedback.nextStepGuide}
+                              </p>
+                            </div>
+                          )}
+
+                          <div className="rounded-lg border border-indigo-100 bg-slate-50/80 p-2.5 dark:border-indigo-900/40 dark:bg-slate-800/50">
+                            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                                {ivCopy.polishedLabel}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void tts.speak(
+                                      msg.languageFeedback!.naturalRewrite,
+                                      `replay-coach-${msg.id}-1x`,
+                                      {
+                                        languageOverride: config.language,
+                                        rateOverride: 1.0,
+                                      }
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                                >
+                                  <Volume2 className="h-3 w-3" />
+                                  <span>{lcCopy.listenNormal}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void tts.speak(
+                                      msg.languageFeedback!.naturalRewrite,
+                                      `replay-coach-${msg.id}-slow`,
+                                      {
+                                        languageOverride: config.language,
+                                        rateOverride: 0.8,
+                                      }
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[11px] text-brand-700 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
+                                >
+                                  <Volume2 className="h-3 w-3" />
+                                  <span>{lcCopy.listenSlow}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onSavePhrase({
+                                      expression: msg.languageFeedback!.naturalRewrite,
+                                      original: msg.content,
+                                      meaning: msg.languageFeedback!.tip,
+                                      language: config.language,
+                                      targetRole: config.targetRole,
+                                    })
+                                  }
+                                  disabled={isPhraseSaved(
+                                    msg.languageFeedback.naturalRewrite
+                                  )}
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900"
+                                >
+                                  {isPhraseSaved(msg.languageFeedback.naturalRewrite) ? (
+                                    <>
+                                      <BookmarkCheck className="h-3 w-3 text-emerald-500" />
+                                      <span>{lcCopy.savedPhrase}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Bookmark className="h-3 w-3" />
+                                      <span>{lcCopy.savePhrase}</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                            <p className="leading-relaxed text-slate-900 dark:text-slate-100">
+                              {msg.languageFeedback.naturalRewrite}
+                            </p>
+                          </div>
+
+                          {msg.languageFeedback.recoveryPhrases &&
+                            msg.languageFeedback.recoveryPhrases.length > 0 && (
+                              <div className="space-y-1.5">
+                                <div className="font-semibold text-slate-700 dark:text-slate-200">
+                                  {ivCopy.recoveryPhrasesLabel}
+                                </div>
+                                {msg.languageFeedback.recoveryPhrases.map(
+                                  (phrase, pIdx) => (
+                                    <div
+                                      key={pIdx}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/70 bg-amber-50/40 px-2.5 py-1.5 dark:border-amber-900/50 dark:bg-amber-950/20"
+                                    >
+                                      <span className="text-slate-800 dark:text-slate-100">
+                                        “{phrase}”
+                                      </span>
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void tts.speak(
+                                              phrase,
+                                              `replay-rec-${msg.id}-${pIdx}`,
+                                              {
+                                                languageOverride: config.language,
+                                                rateOverride: 0.85,
+                                              }
+                                            )
+                                          }
+                                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] dark:border-slate-700 dark:bg-slate-900"
+                                        >
+                                          {lcCopy.listenNormal}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onSavePhrase({
+                                              expression: phrase,
+                                              meaning:
+                                                msg.languageFeedback?.tip ||
+                                                copy.savedHintLabel,
+                                              language: config.language,
+                                              targetRole: config.targetRole,
+                                            })
+                                          }
+                                          disabled={isPhraseSaved(phrase)}
+                                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900"
+                                        >
+                                          {isPhraseSaved(phrase)
+                                            ? lcCopy.savedPhrase
+                                            : lcCopy.savePhrase}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )
+                                )}
+                              </div>
+                            )}
+
+                          {msg.languageFeedback.upgrades.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="font-semibold text-slate-700 dark:text-slate-200">
+                                {ivCopy.upgradesLabel}
+                              </div>
+                              {msg.languageFeedback.upgrades.map((up, uIdx) => (
+                                <div
+                                  key={uIdx}
+                                  className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-800/50"
+                                >
+                                  <div>
+                                    {up.original && (
+                                      <span className="mr-1.5 text-slate-400 line-through">
+                                        {up.original}
+                                      </span>
+                                    )}
+                                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                      → {up.improved}
+                                    </span>
+                                    {up.explanation && (
+                                      <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                                        {up.explanation}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void tts.speak(
+                                          up.improved,
+                                          `replay-up-${msg.id}-${uIdx}`,
+                                          {
+                                            languageOverride: config.language,
+                                            rateOverride: 0.85,
+                                          }
+                                        )
+                                      }
+                                      className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] dark:border-slate-700 dark:bg-slate-900"
+                                    >
+                                      {lcCopy.listenSlow}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onSavePhrase({
+                                          expression: up.improved,
+                                          original: up.original,
+                                          meaning: up.explanation,
+                                          language: config.language,
+                                          targetRole: config.targetRole,
+                                        })
+                                      }
+                                      disabled={isPhraseSaved(up.improved)}
+                                      className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900"
+                                    >
+                                      {isPhraseSaved(up.improved)
+                                        ? lcCopy.savedPhrase
+                                        : lcCopy.savePhrase}
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {msg.languageFeedback.tip && (
+                            <p className="text-[11px] text-indigo-900 dark:text-indigo-200">
+                              <strong>{ivCopy.tipLabel}</strong> {msg.languageFeedback.tip}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 }

@@ -103,6 +103,26 @@ export function HistoryPanel({
                 <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                   {item.report.summary}
                 </p>
+
+                {(() => {
+                  const turnsCount = item.messages?.length ?? 0;
+                  const tipsCount =
+                    item.messages?.filter(
+                      (m) =>
+                        Boolean(m.hint) ||
+                        Boolean(m.translation) ||
+                        Boolean(m.languageFeedback) ||
+                        Boolean(m.languageAlert)
+                    ).length ?? 0;
+                  if (turnsCount === 0) return null;
+                  return (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {copy.savedTurnsBadge(turnsCount, tipsCount)}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">

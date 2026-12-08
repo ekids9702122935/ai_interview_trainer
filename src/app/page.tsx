@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Header, type AppView } from '@/components/Header';
 import { HistoryPanel } from '@/components/HistoryPanel';
 import { InterviewRoom } from '@/components/InterviewRoom';
@@ -75,6 +75,7 @@ export default function HomePage() {
 
   const [sessionId, setSessionId] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const latestMessagesRef = useRef<ChatMessage[]>(messages);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evalError, setEvalError] = useState<string | null>(null);
@@ -123,6 +124,10 @@ export default function HomePage() {
       };
     }
   }, []);
+
+  useEffect(() => {
+    latestMessagesRef.current = messages;
+  }, [messages]);
 
   useEffect(() => {
     if (activeView !== 'interview' || !sessionId) return;
@@ -255,12 +260,17 @@ export default function HomePage() {
         throw new Error(data.error || 'Failed to generate evaluation report');
       }
 
+      const latestTranscript =
+        latestMessagesRef.current.length >= messages.length
+          ? latestMessagesRef.current
+          : messages;
+
       const historyItem: InterviewHistoryItem = {
         id: sessionId || `session-${Date.now()}`,
         createdAt: Date.now(),
         durationSeconds: elapsedSeconds,
         config: interviewConfig,
-        messages,
+        messages: latestTranscript,
         report: data.report,
         providerLabel: formatProviderLabel(providerConfig),
       };

@@ -273,6 +273,14 @@ export const enMessages: Messages = {
     restartSameConfig: 'Practice Again',
     editSetup: 'Edit Resume / Role',
     viewHistory: 'View History',
+    jumpToReplay: 'Full Q&A & AI Coaching Replay',
+    transcriptReplayHeading: 'Full Interview Transcript & AI Coaching Replay',
+    transcriptReplaySubheading:
+      'Complete verbatim Q&A, saved AI hints, translations, and per-turn expression coaching for your next interview prep.',
+    filterAllTurns: 'All Turns',
+    filterCoachAndHints: 'Coach & Hints Only',
+    savedHintLabel: 'Saved AI Answer Hint',
+    noFilteredTurns: 'No turns with saved AI hints or coaching notes in this session.',
     dimensionsHeading: '5-Dimension Assessment',
     dimensionLabels: {
       technicalDepth: 'Technical / Domain Depth',
@@ -358,6 +366,7 @@ export const enMessages: Messages = {
     startFirst: 'Start Your First Mock Interview',
     delete: 'Delete',
     viewReport: 'View Report',
+    savedTurnsBadge: (turns, tips) => `${turns} msgs · ${tips} AI tips`,
   },
   interviewLanguages: {
     'en-US': 'English',

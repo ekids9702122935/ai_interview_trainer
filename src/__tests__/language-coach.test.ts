@@ -179,12 +179,59 @@ describe('evaluation languageCoaching support', () => {
       durationSeconds: 180,
       providerLabel: 'Gemini · gemini-2.5-flash',
       config: NON_NATIVE_CONFIG,
-      messages: [],
+      messages: [
+        {
+          id: 'ai-1',
+          role: 'interviewer',
+          content: 'Could you walk me through taking a BLE board into mass production?',
+          timestamp: 1730000001000,
+          translation: {
+            translation: '請介紹你將 BLE 電路板導入量產的流程。',
+            keyTerms: [{ term: 'mass production', meaning: '大量生產' }],
+          },
+          hint: 'Mention schematic review, DFM checks, and factory test fixtures.',
+        },
+        {
+          id: 'u-1',
+          role: 'candidate',
+          content: 'Um, I designed the BLE firmware and extended board.',
+          timestamp: 1730000002000,
+          languageAlert: {
+            detectedLanguage: 'Chinese',
+            usedOffTargetLanguage: true,
+            needsRescue: true,
+            reason: 'off_target_language',
+          },
+          languageFeedback: {
+            fluencyScore: 62,
+            questionClarification: '面試官想了解從原理圖到量產的完整步驟。',
+            nextStepGuide: '先講架構再補上測試夾具與良率數據。',
+            naturalRewrite:
+              'I led the Zephyr BLE firmware and designed an MCU expansion board for production testing.',
+            recoveryPhrases: [
+              'Let me walk through the firmware and production bring-up step by step.',
+            ],
+            upgrades: [
+              {
+                original: 'do a firmware',
+                improved: 'developed the BLE firmware',
+                explanation: 'Use developed/led instead of do.',
+              },
+            ],
+            tip: 'Keep sentences crisp.',
+          },
+        },
+      ],
       report,
     };
     const md = exportReportToMarkdown(historyItem, 'en');
     expect(md).toContain('## Non-Native Language & Fluency Assessment');
     expect(md).toContain('I spearheaded a refactor');
+    expect(md).toContain('Saved AI Answer Hint');
+    expect(md).toContain('DFM checks');
+    expect(md).toContain('請介紹你將 BLE 電路板導入量產的流程');
+    expect(md).toContain('Detected Chinese');
+    expect(md).toContain('I led the Zephyr BLE firmware');
   });
 
   it('remains backward-compatible when languageCoaching is omitted or null', () => {

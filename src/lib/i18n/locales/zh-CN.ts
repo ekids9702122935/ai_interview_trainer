@@ -264,6 +264,14 @@ export const zhCNMessages: Messages = {
     restartSameConfig: '使用当前配置再练一次',
     editSetup: '修改简历 / 岗位',
     viewHistory: '查看历史记录',
+    jumpToReplay: '完整问答与 AI 提示回顾',
+    transcriptReplayHeading: '完整面试逐字稿、AI 提示与逐轮教练回顾',
+    transcriptReplaySubheading:
+      '完整保留当时双方逐字对答、使用过的 AI 回答提示、翻译与每轮口语润色指引，方便持续复习备战下一场面试。',
+    filterAllTurns: '全部对话',
+    filterCoachAndHints: '仅看含 AI 提示/教练',
+    savedHintLabel: '当时查看的 AI 回答提示',
+    noFilteredTurns: '本场面试暂未记录包含 AI 提示或口语教练点评的轮次。',
     dimensionsHeading: '五维能力评估',
     dimensionLabels: {
       technicalDepth: '技术深度 / 专业能力',
@@ -348,6 +356,7 @@ export const zhCNMessages: Messages = {
     startFirst: '开始第一场模拟面试',
     delete: '删除',
     viewReport: '查看完整报告',
+    savedTurnsBadge: (turns, tips) => `${turns} 条对话 · ${tips} 条 AI 提示`,
   },
   interviewLanguages: {
     'en-US': 'English',

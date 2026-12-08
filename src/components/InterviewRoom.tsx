@@ -678,6 +678,18 @@ export function InterviewRoom({
         return;
       }
       setHintText(data.hint || null);
+      if (data.hint) {
+        onMessagesChange((prev) => {
+          const lastInterviewerIdx = [...prev]
+            .reverse()
+            .findIndex((m) => m.role === 'interviewer');
+          if (lastInterviewerIdx === -1) return prev;
+          const targetIdx = prev.length - 1 - lastInterviewerIdx;
+          return prev.map((m, idx) =>
+            idx === targetIdx ? { ...m, hint: data.hint } : m
+          );
+        });
+      }
     } catch (err) {
       setChatError(err instanceof Error ? err.message : copy.hintFailed);
     } finally {

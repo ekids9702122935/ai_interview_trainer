@@ -28,7 +28,7 @@ An open-source AI mock interviewer web application supporting **resume & job-des
   - **OpenAI** (`gpt-4o-mini`, `gpt-4o`, `o3-mini`)
   - **Anthropic Claude** (`claude-sonnet-4-20250514`, `claude-3-5-haiku-latest`)
   - **OpenAI-Compatible Cloud Endpoints**: Built-in presets for DeepSeek, OpenRouter, Groq, Qwen (DashScope), SiliconFlow, Moonshot Kimi, xAI Grok, and custom public `https://` endpoints.
-- **Structured Evaluation & Local History**: Generates a 0–100 score, hire recommendation, 5-dimension skill breakdown, strengths/improvements, per-question reviews, and one-click Markdown export.
+- **Structured Evaluation, Full Q&A Coaching Replay & Local History**: Generates a 0–100 score, hire recommendation, 5-dimension skill breakdown, strengths/improvements, per-question reviews, a complete **Full Transcript & AI Coaching Replay** archive (preserving verbatim Q&A, AI Answer Hints, translations, and every turn's coaching notes with 1x/0.8x audio playback), and one-click Markdown export.
 - **Open-Source Security**: MIT license, server-side SSRF validation enforcing public `https://` cloud URLs only, BYOK keys kept in browser `localStorage`, and no secrets committed to git.
 
 ---

@@ -138,7 +138,8 @@ Whenever the interviewer is speaking or streaming text, you can interrupt immedi
 ## 6. Step 5: Evaluation Reports, Markdown Export & Phrasebook Shadowing
 
 - Click **`End & Evaluate`** to generate an overall score (`0–100`), hire recommendation, 5-dimension assessment, strengths/improvements, per-question reviews, and (when enabled) **`Non-Native Fluency & Expression Coaching`**.
-- Click **`Export Markdown`** to download the report and full transcript, or review past sessions anytime in **`History`**.
+- Scroll to **`Full Interview Transcript & AI Coaching Replay`** inside the report (or click **`Full Q&A & AI Coaching Replay`** at the top) to review all verbatim Q&A turns, saved AI Answer Hints, question translations, off-target language flags, and per-turn coaching feedback (`1x` / `0.8x` shadowing audio & `Save` to Phrasebook), with a **`Coach & Hints Only`** filter.
+- Click **`Export Markdown`** to download the complete report plus annotated transcript & coaching archive, or reopen any past session anytime in **`History`**.
 - Open **`Phrases (N)`** in the header to practice all saved expressions using **`Listen 1x`** and **`Shadow 0.8x`**.
 
 ---

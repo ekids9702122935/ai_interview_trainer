@@ -269,6 +269,14 @@ export const jaMessages: Messages = {
     restartSameConfig: '同じ設定でもう一度練習',
     editSetup: '履歴書・職種を編集',
     viewHistory: '履歴を見る',
+    jumpToReplay: '全対話＆AIコーチログ',
+    transcriptReplayHeading: '面接ログ全文・AIヒント・ターン別コーチング振り返り',
+    transcriptReplaySubheading:
+      '実際のやり取り全文、保存したAI回答ヒント、翻訳、発言ごとの表現添削をいつでも見直して次回面接に備えられます。',
+    filterAllTurns: 'すべて表示',
+    filterCoachAndHints: 'ヒント・コーチ付きのみ',
+    savedHintLabel: '保存したAI回答ヒント',
+    noFilteredTurns: 'AIヒントやコーチング付きのターンはまだありません。',
     dimensionsHeading: '5軸スキル評価',
     dimensionLabels: {
       technicalDepth: '技術・専門知識の深さ',
@@ -354,6 +362,7 @@ export const jaMessages: Messages = {
     startFirst: '最初の模擬面接を始める',
     delete: '削除',
     viewReport: 'レポートを見る',
+    savedTurnsBadge: (turns, tips) => `${turns}件の対話 · ${tips}件のAIガイド`,
   },
   interviewLanguages: {
     'en-US': 'English (英語)',

@@ -264,6 +264,14 @@ export const zhTWMessages: Messages = {
     restartSameConfig: '使用目前設定再練一次',
     editSetup: '修改履歷 / 職位',
     viewHistory: '檢視歷史紀錄',
+    jumpToReplay: '完整對答與 AI 提示回顧',
+    transcriptReplayHeading: '完整面試逐字稿、AI 提示與逐輪教練回顧',
+    transcriptReplaySubheading:
+      '完整保存當時雙方逐字對答、請求過的 AI 回答提示、翻譯與每輪口說潤飾指引，方便持續複習備戰下一場面試。',
+    filterAllTurns: '全部對話',
+    filterCoachAndHints: '只看含 AI 提示／教練',
+    savedHintLabel: '當時查看的 AI 回答提示',
+    noFilteredTurns: '這場面試沒有含 AI 提示或口說教練點評的對話輪次。',
     dimensionsHeading: '五維能力評估',
     dimensionLabels: {
       technicalDepth: '技術深度 / 專業能力',
@@ -348,6 +356,7 @@ export const zhTWMessages: Messages = {
     startFirst: '開始第一場模擬面試',
     delete: '刪除',
     viewReport: '檢視完整報告',
+    savedTurnsBadge: (turns, tips) => `${turns} 則對話 · ${tips} 則 AI 提示`,
   },
   interviewLanguages: {
     'en-US': 'English',

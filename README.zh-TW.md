@@ -28,7 +28,7 @@
   - **OpenAI**（`gpt-4o-mini`、`gpt-4o`、`o3-mini`）
   - **Anthropic Claude**（`claude-sonnet-4-20250514`、`claude-3-5-haiku-latest`）
   - **OpenAI 相容雲端端點**：內建 DeepSeek、OpenRouter、Groq、通義千問（DashScope）、矽基流動（SiliconFlow）、Moonshot Kimi、xAI Grok 及任意公開 `https://` 自訂端點。
-- **結構化評估報告與本機歷史紀錄**：產出 0–100 綜合評分、錄用建議、五維能力分析、亮點與改進建議、逐題覆盤，並支援一鍵匯出 Markdown 報告。
+- **結構化評估報告、完整對答與 AI 提示回顧**：產出 0–100 綜合評分、錄用建議、五維能力分析、亮點與改進建議、逐題覆盤，並在報告與歷史紀錄中永久保留**完整逐字對答、AI 回答提示、翻譯與每輪口說教練建議（支援 1x/0.8x 重播與句庫收藏）**，同時支援一鍵匯出完整 Markdown。
 - **開源合規與安全防護**：MIT 授權，伺服器端強制校驗僅允許公開 `https://` 端點（阻斷 `localhost` 與私有內網），BYOK 金鑰僅儲存於瀏覽器 `localStorage`，不寫入 Git 倉庫。
 
 ---
