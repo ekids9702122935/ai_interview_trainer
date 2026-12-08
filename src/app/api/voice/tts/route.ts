@@ -5,7 +5,7 @@ import {
   resolveVoiceCloudConfig,
 } from '@/lib/llm/resolve-config';
 import { voiceTtsRequestSchema } from '@/lib/llm/validation';
-import { isRawPcmMimeType, wrapPcmAsWav } from '@/lib/voice/audio-utils';
+import { isRawPcmMimeType, trimPcmSilence, wrapPcmAsWav } from '@/lib/voice/audio-utils';
 
 export const runtime = 'nodejs';
 
@@ -104,7 +104,8 @@ export async function POST(req: Request) {
       const sourceMime = audioPart.inlineData.mimeType || 'audio/L16;codec=pcm;rate=24000';
 
       if (isRawPcmMimeType(sourceMime)) {
-        const wavBytes = wrapPcmAsWav(rawBytes, sourceMime);
+        const trimmedPcm = trimPcmSilence(rawBytes, sourceMime);
+        const wavBytes = wrapPcmAsWav(trimmedPcm, sourceMime);
         return new Response(Buffer.from(wavBytes), {
           status: 200,
           headers: {

@@ -97,11 +97,12 @@ npm run dev
 
 ### 3.1 語音引擎選擇
 - **語音辨識引擎 `Speech-to-Text Engine (STT)`**：
-  - **預設 `Browser Web Speech API`**：免費且可即時顯示辨識字幕，推薦使用桌面版 Chrome／Edge。
-  - **可選 `Cloud Whisper STT`**：錄音後上傳至相容 OpenAI `/audio/transcriptions` 的雲端介面（適合瀏覽器內建語音辨識受限的網路環境）。
+  - **預設 `Browser Web Speech API`**：免費且可即時顯示辨識字幕（單一鎖定語種），推薦使用桌面版 Chrome／Edge。
+  - **推薦 `Gemini Multimodal Auto-Detect`（多模態自動語種辨識）**：專為非母語實戰設計，沿用現有 Gemini API Key 並支援免持靜音自動停錄；即使在全英文面試中**不小心開口講中文、中英夾雜或卡住詢問意思**，系統皆會如實辨識記錄並標註，面試官會以真實面試方式換句話說引導你，畫面同時自動顯示**「即時救場引導卡」**（解析面試官問意、提供當場救場英文句與一鍵填入重說）。
+  - **可選 `Cloud Whisper STT`**：錄音後上傳至相容 OpenAI `/audio/transcriptions` 的雲端介面。
 - **語音合成引擎 `Text-to-Speech Engine (TTS)`**：
   - **預設 `Browser Neural/System Voices`**：免費且自動將瀏覽器中的 `Online (Natural)` / `Neural` / `Google` 等擬真音色排在最前；推薦使用桌面版 **Microsoft Edge** 獲取免費微軟自然人聲。
-  - **推薦 `Gemini Neural Voice`（原生真人神經語音）**：直接沿用你現有的 Gemini API Key 呼叫 `gemini-2.5-flash-preview-tts`，可選 `Kore`、`Puck`、`Charon`、`Zephyr`、`Aoede`、`Fenrir` 等擬真說話者人格，支援逐句串流預載播報。
+  - **推薦 `Gemini Neural Voice`（原生真人神經語音）**：直接沿用你現有的 Gemini API Key 呼叫 `gemini-2.5-flash-preview-tts`，具備 PCM 靜音裁切、兩段式合句與背景 `<audio>` 提前預載解碼，播放流暢無明顯空白斷點。
   - **可選 `Cloud Neural TTS`**：相容 OpenAI `/audio/speech` 介面（需填寫 `Cloud Voice API Key` 或沿用 OpenAI Key）。
 
 ### 3.2 互動、通話對答與打斷開關

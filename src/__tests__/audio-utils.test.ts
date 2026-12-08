@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { scoreVoiceNaturalness } from '@/hooks/useSpeechSynthesis';
 import {
   cleanTextForSpeech,
+  coalesceSpeakableChunks,
   extractCompleteSentencesFromBuffer,
   isRawPcmMimeType,
   parsePcmMimeType,
   splitIntoSpeakableSentences,
+  trimPcmSilence,
   wrapPcmAsWav,
 } from '@/lib/voice/audio-utils';
+import { analyzeCandidateInputLanguage } from '@/lib/voice/language-detect';
 
 describe('audio-utils PCM and WAV wrapping', () => {
   it('identifies raw PCM mime types from Gemini TTS', () => {
@@ -123,5 +126,96 @@ describe('scoreVoiceNaturalness', () => {
     expect(natural).toBeGreaterThan(google);
     expect(google).toBeGreaterThan(compact);
     expect(wrongLang).toBeLessThan(0);
+  });
+});
+
+describe('trimPcmSilence & coalesceSpeakableChunks', () => {
+  it('strips excessive leading and trailing PCM silence while preserving padded speech', () => {
+    const sampleRate = 24000;
+    const totalFrames = 24000; // 1.0s
+    const pcm = new Uint8Array(totalFrames * 2);
+    const view = new DataView(pcm.buffer);
+
+    // Put active speech between 0.40s and 0.60s
+    for (let f = 9600; f < 14400; f += 1) {
+      view.setInt16(f * 2, 1800, true);
+    }
+
+    const trimmed = trimPcmSilence(pcm, 'audio/L16;codec=pcm;rate=24000');
+    const trimmedFrames = trimmed.byteLength / 2;
+
+    // 200ms speech + 35ms lead + 75ms tail = 310ms (~7440 frames)
+    const expectedFrames =
+      14400 - 9600 + Math.round(sampleRate * 0.035) + Math.round(sampleRate * 0.075);
+    expect(trimmedFrames).toBe(expectedFrames);
+    expect(trimmedFrames).toBeLessThan(totalFrames);
+  });
+
+  it('coalesces consecutive short sentences into continuous paragraph blocks', () => {
+    const coalesced = coalesceSpeakableChunks(
+      [
+        'Thanks for joining.',
+        'Tell me about your microservice caching work.',
+        'How did you prevent thundering herds?',
+      ],
+      340
+    );
+    expect(coalesced).toEqual([
+      'Thanks for joining. Tell me about your microservice caching work. How did you prevent thundering herds?',
+    ]);
+  });
+});
+
+describe('analyzeCandidateInputLanguage', () => {
+  it('flags Chinese spoken during an English interview as off-target requiring rescue', () => {
+    const alert = analyzeCandidateInputLanguage(
+      '抱歉我剛才沒聽懂這個問題，我想表達的是快取穿透要怎麼處理',
+      'en-US'
+    );
+    expect(alert).toMatchObject({
+      usedOffTargetLanguage: true,
+      needsRescue: true,
+      detectedLanguage: 'Chinese',
+    });
+  });
+
+  it('flags mixed Chinese and English during an English interview', () => {
+    const alert = analyzeCandidateInputLanguage(
+      'In our Redis layer, 我當時用布隆過濾器來避免 penetration',
+      'en-US'
+    );
+    expect(alert).toMatchObject({
+      usedOffTargetLanguage: true,
+      needsRescue: true,
+      reason: 'mixed_language',
+    });
+  });
+
+  it('allows normal English answers and Bilingual mode code-switching without false alarms', () => {
+    expect(
+      analyzeCandidateInputLanguage(
+        'We reduced p99 latency by introducing request coalescing.',
+        'en-US'
+      )
+    ).toBeNull();
+
+    expect(
+      analyzeCandidateInputLanguage(
+        'In our Redis layer, 我當時用布隆過濾器來處理高併發讀取',
+        'bilingual-en-zh'
+      )
+    ).toBeNull();
+  });
+
+  it('flags confusion cues even when spoken in the target language', () => {
+    const alert = analyzeCandidateInputLanguage(
+      "Sorry, I didn't catch that. Could you repeat the question?",
+      'en-US'
+    );
+    expect(alert).toMatchObject({
+      usedOffTargetLanguage: false,
+      needsRescue: true,
+      reason: 'did_not_understand',
+    });
   });
 });

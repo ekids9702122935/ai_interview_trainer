@@ -12,8 +12,29 @@ export interface ProviderConfig {
 
 export type ServerProviderStatus = Record<LlmProviderId, boolean>;
 
-export type SttEngine = 'browser' | 'cloud';
+export type SttEngine = 'browser' | 'gemini' | 'cloud';
 export type TtsEngine = 'browser' | 'gemini' | 'cloud';
+
+export interface SpeechTranscriptMeta {
+  detectedLanguage?: string;
+  usedOffTargetLanguage?: boolean;
+  speakerNeed?:
+    | 'normal'
+    | 'did_not_understand'
+    | 'stuck_expression'
+    | 'accidental_language_switch';
+}
+
+export interface CandidateLanguageAlert {
+  detectedLanguage: string;
+  usedOffTargetLanguage: boolean;
+  needsRescue: boolean;
+  reason:
+    | 'off_target_language'
+    | 'mixed_language'
+    | 'did_not_understand'
+    | 'stuck_expression';
+}
 
 export interface VoiceSettings {
   autoSpeak: boolean;
@@ -25,6 +46,7 @@ export interface VoiceSettings {
   handsFreeMode: boolean;
   silenceTimeoutMs: number;
   bargeInEnabled: boolean;
+  geminiSttModel?: string;
   geminiVoice?: string;
   geminiTtsModel?: string;
   geminiTtsBaseUrl?: string;
@@ -81,6 +103,11 @@ export interface LanguageFeedback {
   naturalRewrite: string;
   upgrades: PhraseUpgrade[];
   tip: string;
+  detectedLanguage?: string;
+  offTargetLanguage?: boolean;
+  questionClarification?: string;
+  recoveryPhrases?: string[];
+  nextStepGuide?: string;
 }
 
 export interface ExpressSuggestion {
@@ -115,6 +142,7 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   languageFeedback?: LanguageFeedback;
+  languageAlert?: CandidateLanguageAlert;
   translation?: TranslationResult;
 }
 

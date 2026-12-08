@@ -122,7 +122,9 @@ export interface Messages {
     bargeInDesc: string;
     sttEngineLabel: string;
     sttBrowserOption: string;
+    sttGeminiOption: string;
     sttCloudOption: string;
+    browserSttMonolingualHint: string;
     ttsEngineLabel: string;
     ttsBrowserOption: string;
     ttsGeminiOption: string;
@@ -132,6 +134,7 @@ export interface Messages {
     browserVoiceAuto: string;
     geminiVoiceSectionTitle: string;
     geminiTtsModelLabel: string;
+    geminiSttModelLabel: string;
     geminiTtsVoiceLabel: string;
     geminiTtsBaseUrlLabel: string;
     geminiTtsApiKeyLabel: string;
@@ -183,6 +186,13 @@ export interface Messages {
     coachLoading: string;
     coachButton: string;
     coachHeading: string;
+    rescueCardHeading: string;
+    offTargetLoggedBadge: (lang: string) => string;
+    confusedOrStuckBadge: string;
+    questionClarificationLabel: string;
+    nextStepGuideLabel: string;
+    recoveryPhrasesLabel: string;
+    insertToRetry: string;
     coachFailed: string;
     fluencyScore: (score: number) => string;
     polishedLabel: string;

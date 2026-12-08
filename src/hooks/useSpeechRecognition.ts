@@ -6,7 +6,11 @@ import {
   normalizeInterviewLanguage,
 } from '@/lib/i18n';
 import type { Messages } from '@/lib/i18n/types';
-import type { InterviewLanguage, SttEngine } from '@/lib/types';
+import type {
+  InterviewLanguage,
+  SpeechTranscriptMeta,
+  SttEngine,
+} from '@/lib/types';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -55,13 +59,19 @@ export interface UseSpeechRecognitionOptions {
   autoSendOnSilence: boolean;
   silenceTimeoutMs?: number;
   errorMessages: Messages['interview']['voiceErrors'];
+  geminiSettings?: {
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+    fallbackProviderApiKey?: string;
+  };
   cloudSettings?: {
     baseUrl?: string;
     apiKey?: string;
     model?: string;
     fallbackProviderApiKey?: string;
   };
-  onFinalTranscript: (text: string) => void;
+  onFinalTranscript: (text: string, meta?: SpeechTranscriptMeta) => void;
   onAutoSend?: () => void;
 }
 
@@ -71,6 +81,7 @@ export function useSpeechRecognition({
   autoSendOnSilence,
   silenceTimeoutMs = 2500,
   errorMessages,
+  geminiSettings,
   cloudSettings,
   onFinalTranscript,
   onAutoSend,
@@ -86,12 +97,15 @@ export function useSpeechRecognition({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const silenceTimerRef = useRef<number | null>(null);
+  const vadIntervalRef = useRef<number | null>(null);
+  const vadAudioContextRef = useRef<AudioContext | null>(null);
   const hasFinalInTurnRef = useRef(false);
 
   const onFinalRef = useRef(onFinalTranscript);
   const onAutoSendRef = useRef(onAutoSend);
   const autoSendRef = useRef(autoSendOnSilence);
   const silenceTimeoutMsRef = useRef(Math.max(800, Math.min(8000, silenceTimeoutMs)));
+  const geminiSettingsRef = useRef(geminiSettings);
   const cloudSettingsRef = useRef(cloudSettings);
   const errorMessagesRef = useRef(errorMessages);
 
@@ -110,6 +124,10 @@ export function useSpeechRecognition({
   useEffect(() => {
     silenceTimeoutMsRef.current = Math.max(800, Math.min(8000, silenceTimeoutMs));
   }, [silenceTimeoutMs]);
+
+  useEffect(() => {
+    geminiSettingsRef.current = geminiSettings;
+  }, [geminiSettings]);
 
   useEffect(() => {
     cloudSettingsRef.current = cloudSettings;
@@ -137,6 +155,16 @@ export function useSpeechRecognition({
     if (silenceTimerRef.current !== null) {
       window.clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
+    }
+    if (vadIntervalRef.current !== null) {
+      window.clearInterval(vadIntervalRef.current);
+      vadIntervalRef.current = null;
+    }
+    if (vadAudioContextRef.current) {
+      void vadAudioContextRef.current.close().catch(() => {
+        // Ignore AudioContext cleanup error
+      });
+      vadAudioContextRef.current = null;
     }
   }, []);
 
@@ -297,33 +325,71 @@ export function useSpeechRecognition({
           const form = new FormData();
           form.append('audio', blob, 'speech.webm');
           form.append('language', normalizedLang);
-          if (cloudSettingsRef.current?.baseUrl) {
-            form.append('cloudBaseUrl', cloudSettingsRef.current.baseUrl);
-          }
-          if (cloudSettingsRef.current?.apiKey) {
-            form.append('cloudApiKey', cloudSettingsRef.current.apiKey);
-          }
-          if (cloudSettingsRef.current?.fallbackProviderApiKey) {
-            form.append(
-              'fallbackProviderApiKey',
-              cloudSettingsRef.current.fallbackProviderApiKey
-            );
-          }
-          if (cloudSettingsRef.current?.model) {
-            form.append('model', cloudSettingsRef.current.model);
+
+          if (engine === 'gemini') {
+            form.append('engine', 'gemini');
+            if (geminiSettingsRef.current?.baseUrl) {
+              form.append('geminiBaseUrl', geminiSettingsRef.current.baseUrl);
+            }
+            if (geminiSettingsRef.current?.apiKey) {
+              form.append('geminiApiKey', geminiSettingsRef.current.apiKey);
+            }
+            if (geminiSettingsRef.current?.fallbackProviderApiKey) {
+              form.append(
+                'fallbackProviderApiKey',
+                geminiSettingsRef.current.fallbackProviderApiKey
+              );
+            }
+            if (geminiSettingsRef.current?.model) {
+              form.append('model', geminiSettingsRef.current.model);
+            }
+          } else {
+            form.append('engine', 'cloud');
+            if (normalizedLang === 'bilingual-en-zh') {
+              form.append('autoDetectLanguage', 'true');
+            }
+            if (cloudSettingsRef.current?.baseUrl) {
+              form.append('cloudBaseUrl', cloudSettingsRef.current.baseUrl);
+            }
+            if (cloudSettingsRef.current?.apiKey) {
+              form.append('cloudApiKey', cloudSettingsRef.current.apiKey);
+            }
+            if (cloudSettingsRef.current?.fallbackProviderApiKey) {
+              form.append(
+                'fallbackProviderApiKey',
+                cloudSettingsRef.current.fallbackProviderApiKey
+              );
+            }
+            if (cloudSettingsRef.current?.model) {
+              form.append('model', cloudSettingsRef.current.model);
+            }
           }
 
           const res = await fetch('/api/voice/stt', {
             method: 'POST',
             body: form,
           });
-          const data = (await res.json()) as { text?: string; error?: string };
+          const data = (await res.json()) as {
+            text?: string;
+            detectedLanguage?: string;
+            usedOffTargetLanguage?: boolean;
+            speakerNeed?: SpeechTranscriptMeta['speakerNeed'];
+            error?: string;
+          };
           if (!res.ok) {
             setError(data.error || latestErrs.cloudSttFailed);
             return;
           }
           if (data.text) {
-            onFinalRef.current(data.text);
+            const meta: SpeechTranscriptMeta | undefined =
+              engine === 'gemini'
+                ? {
+                    detectedLanguage: data.detectedLanguage,
+                    usedOffTargetLanguage: data.usedOffTargetLanguage,
+                    speakerNeed: data.speakerNeed,
+                  }
+                : undefined;
+            onFinalRef.current(data.text, meta);
             if (autoSendRef.current) {
               onAutoSendRef.current?.();
             }
@@ -338,6 +404,55 @@ export function useSpeechRecognition({
       recorder.start();
       mediaRecorderRef.current = recorder;
       setIsListening(true);
+
+      // Enable RMS silence auto-stop for hands-free dialogue when using recorded neural STT.
+      if (autoSendRef.current && typeof AudioContext !== 'undefined') {
+        try {
+          const audioCtx = new AudioContext();
+          if (audioCtx.state === 'suspended') {
+            void audioCtx.resume();
+          }
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 512;
+          source.connect(analyser);
+          vadAudioContextRef.current = audioCtx;
+
+          const samples = new Uint8Array(analyser.frequencyBinCount);
+          let heardSpeech = false;
+          let activeSpeechMs = 0;
+          let lastSpeechTime = performance.now();
+
+          vadIntervalRef.current = window.setInterval(() => {
+            analyser.getByteTimeDomainData(samples);
+            let sumSquares = 0;
+            for (let i = 0; i < samples.length; i += 1) {
+              const normalized = (samples[i] - 128) / 128;
+              sumSquares += normalized * normalized;
+            }
+            const rms = Math.sqrt(sumSquares / samples.length);
+
+            if (rms > 0.022) {
+              activeSpeechMs += 100;
+              if (activeSpeechMs >= 150) {
+                heardSpeech = true;
+                lastSpeechTime = performance.now();
+              }
+            } else {
+              activeSpeechMs = 0;
+            }
+
+            if (
+              heardSpeech &&
+              performance.now() - lastSpeechTime >= silenceTimeoutMsRef.current
+            ) {
+              stopListening();
+            }
+          }, 100);
+        } catch {
+          // Fallback cleanly to manual stop if AudioContext is unavailable
+        }
+      }
     } catch {
       stopMediaTracks();
       setError(errs.micAccessFailed);

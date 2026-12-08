@@ -150,6 +150,12 @@ export const GEMINI_TTS_MODELS = [
   'gemini-2.5-pro-preview-tts',
 ] as const;
 
+export const GEMINI_STT_MODELS = [
+  'gemini-flash-latest',
+  'gemini-3.5-flash',
+  'gemini-2.5-flash',
+] as const;
+
 export const GEMINI_TTS_VOICES = [
   { id: 'Kore', label: 'Kore — Clear & Balanced (Neutral)' },
   { id: 'Puck', label: 'Puck — Warm & Conversational (Upbeat)' },
@@ -170,6 +176,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   handsFreeMode: false,
   silenceTimeoutMs: 2500,
   bargeInEnabled: true,
+  geminiSttModel: 'gemini-flash-latest',
   geminiVoice: 'Kore',
   geminiTtsModel: 'gemini-2.5-flash-preview-tts',
   geminiTtsBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',

@@ -77,11 +77,12 @@ The globe selector in the top-right header defaults to **`English`**:
 Open **`Configure Model`** → **`Voice Input & Speech`**:
 
 - **Speech-to-Text Engine (STT)**:
-  - **`Browser Web Speech API`** (default, free, live interim captions in Chrome/Edge).
+  - **`Browser Web Speech API`** (default, free, live interim captions in Chrome/Edge; recognizes the single configured interview language).
+  - **`Gemini Multimodal Auto-Detect`** (recommended for non-native speakers; reuses your Gemini API key with Web Audio RMS silence auto-stop to transcribe verbatim in **any spoken language**, including accidental Chinese or mixed EN+ZH during an English interview, and automatically logs & triggers the **Live Rescue & Guidance** coach).
   - **`Cloud Whisper STT`** (uploads recordings to an OpenAI-compatible `/audio/transcriptions` endpoint).
 - **Text-to-Speech Engine (TTS)**:
   - **`Browser Neural/System Voices`** (default, free; ranks `Online (Natural)`, `Neural`, and `Google` voices highest automatically).
-  - **`Gemini Neural Voice`** (human-like native neural speech via `gemini-2.5-flash-preview-tts` with speaker personas such as `Kore`, `Puck`, `Charon`, `Zephyr`, `Aoede`, `Fenrir`; automatically reuses your Gemini LLM API key unless overridden).
+  - **`Gemini Neural Voice`** (human-like native neural speech via `gemini-2.5-flash-preview-tts` with speaker personas such as `Kore`, `Puck`, `Charon`, `Zephyr`, `Aoede`, `Fenrir`; features PCM silence trimming, paragraph coalescing, and look-ahead `<audio>` preloading to minimize inter-sentence gaps).
   - **`Cloud Neural TTS`** (OpenAI-compatible `/audio/speech` endpoint).
 - **Voice Controls**:
   - **`Auto-speak interviewer questions`**: Automatically streams and reads each interviewer sentence as it generates.

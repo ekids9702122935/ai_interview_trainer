@@ -181,6 +181,19 @@ export const chatMessageSchema = z.object({
   role: z.enum(['interviewer', 'candidate']),
   content: z.string().min(1).max(20000),
   timestamp: z.number(),
+  languageAlert: z
+    .object({
+      detectedLanguage: z.string().max(64),
+      usedOffTargetLanguage: z.boolean(),
+      needsRescue: z.boolean(),
+      reason: z.enum([
+        'off_target_language',
+        'mixed_language',
+        'did_not_understand',
+        'stuck_expression',
+      ]),
+    })
+    .optional(),
 });
 
 export const chatRequestSchema = z.object({

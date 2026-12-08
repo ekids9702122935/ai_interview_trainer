@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { Messages } from '@/lib/i18n/types';
 import {
+  GEMINI_STT_MODELS,
   GEMINI_TTS_MODELS,
   GEMINI_TTS_VOICES,
   OPENAI_COMPATIBLE_PRESETS,
@@ -25,6 +26,7 @@ import type {
   LlmProviderId,
   ProviderConfig,
   ServerProviderStatus,
+  SttEngine,
   TtsEngine,
   VoiceSettings,
 } from '@/lib/types';
@@ -529,14 +531,20 @@ export function SettingsModal({
                     onChange={(e) =>
                       setDraftVoice((prev) => ({
                         ...prev,
-                        sttEngine: e.target.value as 'browser' | 'cloud',
+                        sttEngine: e.target.value as SttEngine,
                       }))
                     }
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="browser">{copy.sttBrowserOption}</option>
+                    <option value="gemini">{copy.sttGeminiOption}</option>
                     <option value="cloud">{copy.sttCloudOption}</option>
                   </select>
+                  {draftVoice.sttEngine === 'browser' && (
+                    <p className="mt-1 text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
+                      {copy.browserSttMonolingualHint}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -614,54 +622,81 @@ export function SettingsModal({
                 )}
               </div>
 
-              {draftVoice.ttsEngine === 'gemini' && (
+              {(draftVoice.ttsEngine === 'gemini' || draftVoice.sttEngine === 'gemini') && (
                 <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900 dark:bg-indigo-950/30">
                   <div className="text-xs font-semibold text-indigo-800 dark:text-indigo-200">
                     {copy.geminiVoiceSectionTitle}
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
-                        {copy.geminiTtsModelLabel}
-                      </label>
-                      <select
-                        value={draftVoice.geminiTtsModel || 'gemini-2.5-flash-preview-tts'}
-                        onChange={(e) =>
-                          setDraftVoice((prev) => ({
-                            ...prev,
-                            geminiTtsModel: e.target.value,
-                          }))
-                        }
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
-                      >
-                        {GEMINI_TTS_MODELS.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
-                        {copy.geminiTtsVoiceLabel}
-                      </label>
-                      <select
-                        value={draftVoice.geminiVoice || 'Kore'}
-                        onChange={(e) =>
-                          setDraftVoice((prev) => ({
-                            ...prev,
-                            geminiVoice: e.target.value,
-                          }))
-                        }
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
-                      >
-                        {GEMINI_TTS_VOICES.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    {draftVoice.sttEngine === 'gemini' && (
+                      <div>
+                        <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
+                          {copy.geminiSttModelLabel}
+                        </label>
+                        <select
+                          value={draftVoice.geminiSttModel || 'gemini-flash-latest'}
+                          onChange={(e) =>
+                            setDraftVoice((prev) => ({
+                              ...prev,
+                              geminiSttModel: e.target.value,
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                        >
+                          {GEMINI_STT_MODELS.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {draftVoice.ttsEngine === 'gemini' && (
+                      <>
+                        <div>
+                          <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
+                            {copy.geminiTtsModelLabel}
+                          </label>
+                          <select
+                            value={draftVoice.geminiTtsModel || 'gemini-2.5-flash-preview-tts'}
+                            onChange={(e) =>
+                              setDraftVoice((prev) => ({
+                                ...prev,
+                                geminiTtsModel: e.target.value,
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            {GEMINI_TTS_MODELS.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
+                            {copy.geminiTtsVoiceLabel}
+                          </label>
+                          <select
+                            value={draftVoice.geminiVoice || 'Kore'}
+                            onChange={(e) =>
+                              setDraftVoice((prev) => ({
+                                ...prev,
+                                geminiVoice: e.target.value,
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            {GEMINI_TTS_VOICES.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </>
+                    )}
                     <div>
                       <label className="mb-1 block text-xs text-slate-600 dark:text-slate-300">
                         {copy.geminiTtsBaseUrlLabel}

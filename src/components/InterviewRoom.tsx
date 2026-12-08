@@ -36,6 +36,7 @@ import type { Messages } from '@/lib/i18n/types';
 import { parseSseBuffer } from '@/lib/llm/sse-parser';
 import { formatDuration } from '@/lib/text-utils';
 import { extractCompleteSentencesFromBuffer } from '@/lib/voice/audio-utils';
+import { analyzeCandidateInputLanguage } from '@/lib/voice/language-detect';
 import type {
   ChatMessage,
   ExpressHelperResult,
@@ -43,6 +44,7 @@ import type {
   InterviewLanguage,
   ProviderConfig,
   SavedPhrase,
+  SpeechTranscriptMeta,
   VoiceSettings,
 } from '@/lib/types';
 
@@ -182,6 +184,7 @@ export function InterviewRoom({
   const accumulatedStreamRef = useRef('');
   const streamCommittedRef = useRef(false);
   const streamRunIdRef = useRef(0);
+  const pendingSttMetaRef = useRef<SpeechTranscriptMeta | undefined>(undefined);
 
   const copy = i18n.interview;
   const nonNativeEnabled = Boolean(interviewConfig.nonNativeCoach?.enabled);
@@ -256,14 +259,20 @@ export function InterviewRoom({
     return updated;
   }, [copy.interruptedSuffix, onMessagesChange]);
 
-  const handleFinalTranscript = useCallback((transcript: string) => {
-    setInputText((prev) => {
-      const separator = prev.trim().length > 0 ? ' ' : '';
-      const next = `${prev}${separator}${transcript}`.trimStart();
-      inputTextRef.current = next;
-      return next;
-    });
-  }, []);
+  const handleFinalTranscript = useCallback(
+    (transcript: string, meta?: SpeechTranscriptMeta) => {
+      if (meta) {
+        pendingSttMetaRef.current = meta;
+      }
+      setInputText((prev) => {
+        const separator = prev.trim().length > 0 ? ' ' : '';
+        const next = `${prev}${separator}${transcript}`.trimStart();
+        inputTextRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
 
   const runLanguageCoach = useCallback(
     async (messageId: string, interviewerQuestion: string, candidateAnswer: string) => {
@@ -318,6 +327,8 @@ export function InterviewRoom({
       const msgId = `ai-${Date.now()}`;
       let spokenOffset = 0;
       let streamingVoiceStarted = false;
+      let hasFlushedFirstSentence = false;
+      let pendingNeuralChunk = '';
 
       try {
         const candidateCount = history.filter((m) => m.role === 'candidate').length;
@@ -381,8 +392,25 @@ export function InterviewRoom({
                 );
                 if (sentences.length > 0) {
                   spokenOffset = nextOffset;
-                  for (const sentence of sentences) {
-                    tts.enqueueStreamingSentence(sentence);
+                  if (voiceSettings.ttsEngine === 'browser') {
+                    for (const sentence of sentences) {
+                      tts.enqueueStreamingSentence(sentence);
+                    }
+                  } else {
+                    for (const sentence of sentences) {
+                      if (!hasFlushedFirstSentence) {
+                        hasFlushedFirstSentence = true;
+                        tts.enqueueStreamingSentence(sentence);
+                      } else {
+                        pendingNeuralChunk = pendingNeuralChunk
+                          ? `${pendingNeuralChunk} ${sentence}`
+                          : sentence;
+                        if (pendingNeuralChunk.length >= 320) {
+                          tts.enqueueStreamingSentence(pendingNeuralChunk);
+                          pendingNeuralChunk = '';
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -405,11 +433,15 @@ export function InterviewRoom({
 
           if (voiceSettings.autoSpeak) {
             const remainingTail = accumulated.slice(spokenOffset).trim();
+            const finalMerged = [pendingNeuralChunk, remainingTail]
+              .filter(Boolean)
+              .join(' ')
+              .trim();
             if (!streamingVoiceStarted) {
               void tts.speak(finalContent, msgId);
             } else {
-              if (remainingTail) {
-                tts.enqueueStreamingSentence(remainingTail);
+              if (finalMerged) {
+                tts.enqueueStreamingSentence(finalMerged);
               }
               tts.finishStreamingSpeech();
             }
@@ -439,6 +471,7 @@ export function InterviewRoom({
       providerConfig,
       tts,
       voiceSettings.autoSpeak,
+      voiceSettings.ttsEngine,
     ]
   );
 
@@ -446,6 +479,9 @@ export function InterviewRoom({
     async (explicitText?: string) => {
       const content = (explicitText ?? inputTextRef.current).trim();
       if (!content || isEvaluating) return;
+
+      const sttMeta = pendingSttMetaRef.current;
+      pendingSttMetaRef.current = undefined;
 
       tts.stop();
       if (isStreaming) {
@@ -459,12 +495,17 @@ export function InterviewRoom({
       const lastInterviewerQuestion =
         [...baseHistory].reverse().find((m) => m.role === 'interviewer')?.content ?? '';
 
+      const languageAlert =
+        analyzeCandidateInputLanguage(content, interviewConfig.language, sttMeta) ??
+        undefined;
+
       const msgId = `user-${Date.now()}`;
       const candidateMsg: ChatMessage = {
         id: msgId,
         role: 'candidate',
         content,
         timestamp: Date.now(),
+        ...(languageAlert ? { languageAlert } : {}),
       };
 
       const nextHistory = [...baseHistory, candidateMsg];
@@ -472,8 +513,9 @@ export function InterviewRoom({
       onMessagesChange(() => nextHistory);
 
       if (
-        interviewConfig.nonNativeCoach?.enabled &&
-        interviewConfig.nonNativeCoach.autoFeedback
+        (interviewConfig.nonNativeCoach?.enabled &&
+          interviewConfig.nonNativeCoach.autoFeedback) ||
+        languageAlert?.needsRescue
       ) {
         void runLanguageCoach(msgId, lastInterviewerQuestion, content);
       }
@@ -482,6 +524,7 @@ export function InterviewRoom({
     },
     [
       commitPartialInterviewerMessage,
+      interviewConfig.language,
       interviewConfig.nonNativeCoach,
       isEvaluating,
       isStreaming,
@@ -498,6 +541,12 @@ export function InterviewRoom({
     autoSendOnSilence: voiceSettings.autoSendOnSilence || voiceSettings.handsFreeMode,
     silenceTimeoutMs: voiceSettings.silenceTimeoutMs,
     errorMessages: copy.voiceErrors,
+    geminiSettings: {
+      baseUrl: voiceSettings.geminiTtsBaseUrl,
+      apiKey: voiceSettings.geminiTtsApiKey,
+      model: voiceSettings.geminiSttModel || 'gemini-flash-latest',
+      fallbackProviderApiKey: fallbackGeminiVoiceKey,
+    },
     cloudSettings: {
       baseUrl: voiceSettings.cloudBaseUrl,
       apiKey: voiceSettings.cloudApiKey,
@@ -1124,133 +1173,244 @@ export function InterviewRoom({
                 )}
               </div>
 
-              {/* Candidate non-native language coach panel */}
-              {!isInterviewer && nonNativeEnabled && (
-                <div className="mr-11 flex flex-col items-end">
-                  {isCoaching && (
-                    <div className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>{copy.coachLoading}</span>
-                    </div>
-                  )}
-
-                  {!isCoaching && !msg.languageFeedback && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runLanguageCoach(
-                          msg.id,
-                          prevInterviewerQuestion,
-                          msg.content
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
-                    >
-                      <Sparkles className="h-3 w-3" />
-                      <span>{copy.coachButton}</span>
-                    </button>
-                  )}
-
-                  {msg.languageFeedback && (
-                    <div className="w-full max-w-[85%] rounded-xl border border-indigo-200/90 bg-indigo-50/60 p-3 text-xs text-slate-800 dark:border-indigo-900/70 dark:bg-indigo-950/30 dark:text-slate-100 sm:max-w-[78%]">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                          <span className="font-semibold text-indigo-900 dark:text-indigo-200">
-                            {copy.coachHeading}
-                          </span>
-                          <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                            {copy.fluencyScore(msg.languageFeedback.fluencyScore)}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCollapsedCoachIds((prev) => ({
-                              ...prev,
-                              [msg.id]: !prev[msg.id],
-                            }))
-                          }
-                          className="rounded p-0.5 text-slate-500 hover:bg-indigo-100 dark:hover:bg-indigo-900"
-                        >
-                          {isCoachCollapsed ? (
-                            <ChevronDown className="h-4 w-4" />
-                          ) : (
-                            <ChevronUp className="h-4 w-4" />
-                          )}
-                        </button>
+              {/* Candidate live rescue & non-native language coach panel */}
+              {!isInterviewer &&
+                (nonNativeEnabled ||
+                  Boolean(msg.languageAlert?.needsRescue) ||
+                  Boolean(msg.languageFeedback?.offTargetLanguage)) && (
+                  <div className="mr-11 flex flex-col items-end space-y-1.5">
+                    {msg.languageAlert && (
+                      <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                        <span>
+                          {msg.languageAlert.usedOffTargetLanguage
+                            ? copy.offTargetLoggedBadge(msg.languageAlert.detectedLanguage)
+                            : copy.confusedOrStuckBadge}
+                        </span>
                       </div>
+                    )}
 
-                      {!isCoachCollapsed && (
-                        <div className="mt-2.5 space-y-2.5">
-                          <div className="rounded-lg border border-indigo-200/80 bg-white p-2.5 dark:border-indigo-900/60 dark:bg-slate-900/80">
-                            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-semibold text-indigo-700 dark:text-indigo-300">
-                                {copy.polishedLabel}
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void tts.speak(
-                                      msg.languageFeedback!.naturalRewrite,
-                                      `coach-${msg.id}-1x`,
-                                      { rateOverride: 1.0 }
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[11px] hover:bg-slate-50 dark:border-slate-700"
-                                >
-                                  <Volume2 className="h-3 w-3" />
-                                  <span>{copy.listenNormal}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void tts.speak(
-                                      msg.languageFeedback!.naturalRewrite,
-                                      `coach-${msg.id}-slow`,
-                                      { rateOverride: 0.8 }
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[11px] text-brand-700 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
-                                >
-                                  <Volume2 className="h-3 w-3" />
-                                  <span>{copy.listenSlow}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onSavePhrase({
-                                      expression: msg.languageFeedback!.naturalRewrite,
-                                      original: msg.content,
-                                      meaning: msg.languageFeedback!.tip,
-                                      language: interviewConfig.language,
-                                      targetRole: interviewConfig.targetRole,
-                                    })
-                                  }
-                                  disabled={isPhraseSaved(
-                                    msg.languageFeedback.naturalRewrite
-                                  )}
-                                  className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[11px] hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700"
-                                >
-                                  {isPhraseSaved(msg.languageFeedback.naturalRewrite) ? (
-                                    <>
-                                      <BookmarkCheck className="h-3 w-3 text-emerald-500" />
-                                      <span>{copy.savedPhrase}</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Bookmark className="h-3 w-3" />
-                                      <span>{copy.savePhrase}</span>
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-                            <p className="leading-relaxed text-slate-900 dark:text-slate-100">
-                              {msg.languageFeedback.naturalRewrite}
-                            </p>
+                    {isCoaching && (
+                      <div className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>{copy.coachLoading}</span>
+                      </div>
+                    )}
+
+                    {!isCoaching && !msg.languageFeedback && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runLanguageCoach(
+                            msg.id,
+                            prevInterviewerQuestion,
+                            msg.content
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>{copy.coachButton}</span>
+                      </button>
+                    )}
+
+                    {msg.languageFeedback && (
+                      <div
+                        className={`w-full max-w-[85%] rounded-xl border p-3 text-xs text-slate-800 dark:text-slate-100 sm:max-w-[78%] ${
+                          msg.languageAlert?.needsRescue ||
+                          msg.languageFeedback.offTargetLanguage
+                            ? 'border-amber-300 bg-amber-50/70 dark:border-amber-800/80 dark:bg-amber-950/25'
+                            : 'border-indigo-200/90 bg-indigo-50/60 dark:border-indigo-900/70 dark:bg-indigo-950/30'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Sparkles
+                              className={`h-3.5 w-3.5 ${
+                                msg.languageAlert?.needsRescue ||
+                                msg.languageFeedback.offTargetLanguage
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-indigo-600 dark:text-indigo-400'
+                              }`}
+                            />
+                            <span className="font-semibold text-indigo-900 dark:text-indigo-200">
+                              {msg.languageAlert?.needsRescue ||
+                              msg.languageFeedback.offTargetLanguage
+                                ? copy.rescueCardHeading
+                                : copy.coachHeading}
+                            </span>
+                            <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                              {copy.fluencyScore(msg.languageFeedback.fluencyScore)}
+                            </span>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedCoachIds((prev) => ({
+                                ...prev,
+                                [msg.id]: !prev[msg.id],
+                              }))
+                            }
+                            className="rounded p-0.5 text-slate-500 hover:bg-indigo-100 dark:hover:bg-indigo-900"
+                          >
+                            {isCoachCollapsed ? (
+                              <ChevronDown className="h-4 w-4" />
+                            ) : (
+                              <ChevronUp className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+
+                        {!isCoachCollapsed && (
+                          <div className="mt-2.5 space-y-2.5">
+                            {msg.languageFeedback.questionClarification && (
+                              <div className="rounded-lg border border-amber-200/80 bg-white/90 p-2.5 dark:border-amber-900/60 dark:bg-slate-900/80">
+                                <div className="font-semibold text-amber-700 dark:text-amber-300">
+                                  {copy.questionClarificationLabel}
+                                </div>
+                                <p className="mt-1 leading-relaxed text-slate-700 dark:text-slate-200">
+                                  {msg.languageFeedback.questionClarification}
+                                </p>
+                              </div>
+                            )}
+
+                            {msg.languageFeedback.nextStepGuide && (
+                              <div className="rounded-lg border border-emerald-200/80 bg-white/90 p-2.5 dark:border-emerald-900/60 dark:bg-slate-900/80">
+                                <div className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                  {copy.nextStepGuideLabel}
+                                </div>
+                                <p className="mt-1 leading-relaxed text-slate-700 dark:text-slate-200">
+                                  {msg.languageFeedback.nextStepGuide}
+                                </p>
+                              </div>
+                            )}
+
+                            <div className="rounded-lg border border-indigo-200/80 bg-white p-2.5 dark:border-indigo-900/60 dark:bg-slate-900/80">
+                              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                                  {copy.polishedLabel}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void tts.speak(
+                                        msg.languageFeedback!.naturalRewrite,
+                                        `coach-${msg.id}-1x`,
+                                        { rateOverride: 1.0 }
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[11px] hover:bg-slate-50 dark:border-slate-700"
+                                  >
+                                    <Volume2 className="h-3 w-3" />
+                                    <span>{copy.listenNormal}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void tts.speak(
+                                        msg.languageFeedback!.naturalRewrite,
+                                        `coach-${msg.id}-slow`,
+                                        { rateOverride: 0.8 }
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[11px] text-brand-700 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
+                                  >
+                                    <Volume2 className="h-3 w-3" />
+                                    <span>{copy.listenSlow}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInputText(msg.languageFeedback!.naturalRewrite);
+                                      inputTextRef.current =
+                                        msg.languageFeedback!.naturalRewrite;
+                                      textareaRef.current?.focus();
+                                    }}
+                                    className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  >
+                                    {copy.insertToRetry}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onSavePhrase({
+                                        expression: msg.languageFeedback!.naturalRewrite,
+                                        original: msg.content,
+                                        meaning: msg.languageFeedback!.tip,
+                                        language: interviewConfig.language,
+                                        targetRole: interviewConfig.targetRole,
+                                      })
+                                    }
+                                    disabled={isPhraseSaved(
+                                      msg.languageFeedback.naturalRewrite
+                                    )}
+                                    className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[11px] hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700"
+                                  >
+                                    {isPhraseSaved(msg.languageFeedback.naturalRewrite) ? (
+                                      <>
+                                        <BookmarkCheck className="h-3 w-3 text-emerald-500" />
+                                        <span>{copy.savedPhrase}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Bookmark className="h-3 w-3" />
+                                        <span>{copy.savePhrase}</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                              <p className="leading-relaxed text-slate-900 dark:text-slate-100">
+                                {msg.languageFeedback.naturalRewrite}
+                              </p>
+                            </div>
+
+                            {msg.languageFeedback.recoveryPhrases &&
+                              msg.languageFeedback.recoveryPhrases.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <div className="font-semibold text-slate-700 dark:text-slate-200">
+                                    {copy.recoveryPhrasesLabel}
+                                  </div>
+                                  {msg.languageFeedback.recoveryPhrases.map(
+                                    (phrase, pIdx) => (
+                                      <div
+                                        key={pIdx}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/70 bg-white/80 px-2.5 py-1.5 dark:border-amber-900/50 dark:bg-slate-900/60"
+                                      >
+                                        <span className="text-slate-800 dark:text-slate-100">
+                                          “{phrase}”
+                                        </span>
+                                        <div className="flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void tts.speak(
+                                                phrase,
+                                                `rec-${msg.id}-${pIdx}`,
+                                                { rateOverride: 0.9 }
+                                              )
+                                            }
+                                            className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] hover:bg-slate-50 dark:border-slate-700"
+                                          >
+                                            {copy.listenNormal}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setInputText(phrase);
+                                              inputTextRef.current = phrase;
+                                              textareaRef.current?.focus();
+                                            }}
+                                            className="rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[10px] font-medium text-brand-700 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-950/60 dark:text-brand-300"
+                                          >
+                                            {copy.insertToRetry}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )
+                                  )}
+                                </div>
+                              )}
 
                           {msg.languageFeedback.upgrades.length > 0 && (
                             <div className="space-y-1.5">

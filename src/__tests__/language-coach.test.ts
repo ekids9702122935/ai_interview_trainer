@@ -72,6 +72,25 @@ describe('non-native prompts', () => {
     expect(parsed.naturalRewrite).toContain('windowing');
     expect(parsed.upgrades).toHaveLength(1);
     expect(parsed.upgrades[0].improved).toBe('cut rendering latency');
+
+    const rescueParsed = parseLanguageCoachResponse(`{
+      "fluencyScore": 52,
+      "detectedLanguage": "Chinese",
+      "offTargetLanguage": true,
+      "questionClarification": "面試官在問你如何避免前端長列表卡頓。",
+      "naturalRewrite": "We used list virtualization so only visible rows are mounted in the DOM.",
+      "recoveryPhrases": [
+        "Sorry, let me switch back to English—what I meant is we used list virtualization.",
+        "To clarify, could you repeat the second part of your question?"
+      ],
+      "nextStepGuide": "先用英文確認結論，再補上前後效能指標。",
+      "upgrades": [],
+      "tip": "遇到專有名詞卡住時先用簡單英文描述效果。"
+    }`);
+    expect(rescueParsed.offTargetLanguage).toBe(true);
+    expect(rescueParsed.questionClarification).toContain('長列表');
+    expect(rescueParsed.recoveryPhrases).toHaveLength(2);
+    expect(rescueParsed.nextStepGuide).toContain('英文');
   });
 
   it('builds and parses express helper suggestions and key vocabulary', () => {

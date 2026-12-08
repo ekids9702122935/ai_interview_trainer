@@ -9,6 +9,7 @@ import type { Messages } from '@/lib/i18n/types';
 import type { InterviewLanguage, TtsEngine } from '@/lib/types';
 import {
   cleanTextForSpeech,
+  coalesceSpeakableChunks,
   splitIntoSpeakableSentences,
 } from '@/lib/voice/audio-utils';
 
@@ -45,6 +46,12 @@ interface QueuedSentence {
   messageId?: string;
   rateOverride?: number;
   languageOverride?: InterviewLanguage;
+}
+
+interface PreloadedAudioClip {
+  url: string;
+  audio: HTMLAudioElement;
+  baseSpeed: number;
 }
 
 interface ActiveBrowserUtteranceState {
@@ -181,7 +188,8 @@ export function useSpeechSynthesis({
   const anyItemEnqueuedRef = useRef(false);
   const activeStreamingMessageIdRef = useRef<string | undefined>(undefined);
   const activeStreamingOptionsRef = useRef<SpeakOptions | undefined>(undefined);
-  const textPrefetchRef = useRef<Map<string, Promise<Blob>>>(new Map());
+  const preloadedAudioRef = useRef<Map<string, Promise<PreloadedAudioClip>>>(new Map());
+  const preloadedUrlsRef = useRef<Set<string>>(new Set());
 
   const browserUtteranceStateRef = useRef<ActiveBrowserUtteranceState | null>(null);
   const resolveBrowserSegmentRef = useRef<(() => void) | null>(null);
@@ -263,13 +271,21 @@ export function useSpeechSynthesis({
     }
   }, []);
 
+  const cleanupAllPreloaded = useCallback(() => {
+    preloadedAudioRef.current.clear();
+    for (const url of preloadedUrlsRef.current) {
+      URL.revokeObjectURL(url);
+    }
+    preloadedUrlsRef.current.clear();
+  }, []);
+
   const stop = useCallback(() => {
     sessionIdRef.current += 1;
     queueRef.current = [];
     isPlayingQueueRef.current = false;
     streamCompletedRef.current = true;
     anyItemEnqueuedRef.current = false;
-    textPrefetchRef.current.clear();
+    cleanupAllPreloaded();
     browserUtteranceStateRef.current = null;
     if (resolveBrowserSegmentRef.current) {
       const resolve = resolveBrowserSegmentRef.current;
@@ -291,7 +307,14 @@ export function useSpeechSynthesis({
 
     setIsSpeaking(false);
     setSpeakingMessageId(null);
-  }, [cleanupCurrentAudioElement]);
+  }, [cleanupAllPreloaded, cleanupCurrentAudioElement]);
+
+  const ensureSessionAbortSignal = useCallback((): AbortSignal => {
+    if (!abortControllerRef.current || abortControllerRef.current.signal.aborted) {
+      abortControllerRef.current = new AbortController();
+    }
+    return abortControllerRef.current.signal;
+  }, []);
 
   const fetchNeuralAudioBlob = useCallback(
     (
@@ -428,6 +451,60 @@ export function useSpeechSynthesis({
 
   const drainQueueRef = useRef<(sessionId: number) => Promise<void>>(async () => {});
 
+  const preloadNeuralClip = useCallback(
+    (
+      item: QueuedSentence,
+      activeEngine: 'gemini' | 'cloud',
+      sessionId: number
+    ): Promise<PreloadedAudioClip> => {
+      const cacheKey = `${sessionId}:${activeEngine}:${item.text}`;
+      const existing = preloadedAudioRef.current.get(cacheKey);
+      if (existing) {
+        return existing;
+      }
+
+      const signal = ensureSessionAbortSignal();
+      const effectiveRate = clampSpeechRate(item.rateOverride ?? speechRateRef.current);
+      const baseSpeed = activeEngine === 'gemini' ? 1.0 : effectiveRate;
+
+      const clipPromise = fetchNeuralAudioBlob(item.text, activeEngine, effectiveRate, signal).then(
+        (blob) => {
+          if (signal.aborted || sessionIdRef.current !== sessionId) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          const url = URL.createObjectURL(blob);
+          preloadedUrlsRef.current.add(url);
+          const audio = new Audio(url);
+          audio.preload = 'auto';
+          applyPreservesPitch(audio);
+          audio.load();
+          return { url, audio, baseSpeed };
+        }
+      );
+
+      clipPromise.catch(() => {
+        // Consumed when the queued item becomes active; prevent unhandled rejections here.
+      });
+
+      preloadedAudioRef.current.set(cacheKey, clipPromise);
+      return clipPromise;
+    },
+    [ensureSessionAbortSignal, fetchNeuralAudioBlob]
+  );
+
+  const prefetchAhead = useCallback(
+    (sessionId: number, count = 2) => {
+      const activeEngine = engineRef.current;
+      if (activeEngine === 'browser' || sessionIdRef.current !== sessionId) return;
+
+      const items = queueRef.current.slice(0, count);
+      for (const item of items) {
+        void preloadNeuralClip(item, activeEngine, sessionId);
+      }
+    },
+    [preloadNeuralClip]
+  );
+
   const playNextItemWithPrefetch = useCallback(
     async (sessionId: number): Promise<void> => {
       if (sessionIdRef.current !== sessionId) {
@@ -437,7 +514,7 @@ export function useSpeechSynthesis({
 
       const nextItem = queueRef.current.shift();
       if (!nextItem) {
-        textPrefetchRef.current.clear();
+        cleanupAllPreloaded();
         finalizeQueueIfDone(sessionId);
         return;
       }
@@ -488,56 +565,30 @@ export function useSpeechSynthesis({
         return;
       }
 
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
+      const cacheKey = `${sessionId}:${activeEngine}:${nextItem.text}`;
+      const clipPromise = preloadNeuralClip(nextItem, activeEngine, sessionId);
+      preloadedAudioRef.current.delete(cacheKey);
 
-      const cacheKey = `${activeEngine}:${nextItem.text}`;
-      const existingPromise = textPrefetchRef.current.get(cacheKey);
-      textPrefetchRef.current.delete(cacheKey);
-
-      const baseSpeedAtFetch = activeEngine === 'gemini' ? 1.0 : effectiveRate;
-      const currentAudioPromise =
-        existingPromise ??
-        fetchNeuralAudioBlob(nextItem.text, activeEngine, effectiveRate, controller.signal);
-
-      // Prefetch next queued sentence while current sentence fetches/plays.
-      const upcoming = queueRef.current[0];
-      if (upcoming) {
-        const upcomingKey = `${activeEngine}:${upcoming.text}`;
-        if (!textPrefetchRef.current.has(upcomingKey)) {
-          const upcomingRate = clampSpeechRate(
-            upcoming.rateOverride ?? speechRateRef.current
-          );
-          const p = fetchNeuralAudioBlob(
-            upcoming.text,
-            activeEngine,
-            upcomingRate,
-            controller.signal
-          );
-          p.catch(() => {
-            // Avoid unhandled rejection; active turn handles errors when reached.
-          });
-          textPrefetchRef.current.set(upcomingKey, p);
-        }
-      }
+      // Immediately preload up to the next 2 queued sentences while this clip fetches/plays.
+      prefetchAhead(sessionId, 2);
 
       try {
-        const blob = await currentAudioPromise;
+        const clip = await clipPromise;
 
-        if (controller.signal.aborted || sessionIdRef.current !== sessionId) {
+        if (sessionIdRef.current !== sessionId) {
           return;
         }
 
         cleanupCurrentAudioElement();
-        const url = URL.createObjectURL(blob);
-        objectUrlRef.current = url;
+        preloadedUrlsRef.current.delete(clip.url);
+        objectUrlRef.current = clip.url;
 
-        const audio = new Audio(url);
+        const audio = clip.audio;
         audioRef.current = audio;
-        fetchedAudioBaseSpeedRef.current = baseSpeedAtFetch;
+        fetchedAudioBaseSpeedRef.current = clip.baseSpeed;
         applyPreservesPitch(audio);
         audio.playbackRate = clampSpeechRate(
-          (nextItem.rateOverride ?? speechRateRef.current) / baseSpeedAtFetch
+          (nextItem.rateOverride ?? speechRateRef.current) / clip.baseSpeed
         );
 
         await new Promise<void>((resolve) => {
@@ -580,10 +631,12 @@ export function useSpeechSynthesis({
       }
     },
     [
+      cleanupAllPreloaded,
       cleanupCurrentAudioElement,
-      fetchNeuralAudioBlob,
       finalizeQueueIfDone,
       playBrowserSegment,
+      prefetchAhead,
+      preloadNeuralClip,
     ]
   );
 
@@ -634,15 +687,19 @@ export function useSpeechSynthesis({
     async (rawText: string, messageId?: string, options?: SpeakOptions) => {
       stop();
       setError(null);
-      textPrefetchRef.current.clear();
 
-      const sentences = splitIntoSpeakableSentences(rawText);
-      if (sentences.length === 0) return;
+      const rawSentences = splitIntoSpeakableSentences(rawText);
+      if (rawSentences.length === 0) return;
+
+      const chunks =
+        engineRef.current === 'browser'
+          ? rawSentences
+          : coalesceSpeakableChunks(rawSentences, 340);
 
       const sessionId = sessionIdRef.current;
       streamCompletedRef.current = true;
       anyItemEnqueuedRef.current = true;
-      queueRef.current = sentences.map((sentence) => ({
+      queueRef.current = chunks.map((sentence) => ({
         text: sentence,
         messageId,
         rateOverride: options?.rateOverride,
@@ -658,7 +715,6 @@ export function useSpeechSynthesis({
     (messageId?: string, options?: SpeakOptions) => {
       stop();
       setError(null);
-      textPrefetchRef.current.clear();
       streamCompletedRef.current = false;
       anyItemEnqueuedRef.current = false;
       activeStreamingMessageIdRef.current = messageId;
@@ -668,23 +724,29 @@ export function useSpeechSynthesis({
     [stop]
   );
 
-  const enqueueStreamingSentence = useCallback((rawSentence: string) => {
-    const cleaned = cleanTextForSpeech(rawSentence);
-    if (!cleaned) return;
+  const enqueueStreamingSentence = useCallback(
+    (rawSentence: string) => {
+      const cleaned = cleanTextForSpeech(rawSentence);
+      if (!cleaned) return;
 
-    anyItemEnqueuedRef.current = true;
-    queueRef.current.push({
-      text: cleaned,
-      messageId: activeStreamingMessageIdRef.current,
-      rateOverride: activeStreamingOptionsRef.current?.rateOverride,
-      languageOverride: activeStreamingOptionsRef.current?.languageOverride,
-    });
+      anyItemEnqueuedRef.current = true;
+      queueRef.current.push({
+        text: cleaned,
+        messageId: activeStreamingMessageIdRef.current,
+        rateOverride: activeStreamingOptionsRef.current?.rateOverride,
+        languageOverride: activeStreamingOptionsRef.current?.languageOverride,
+      });
 
-    if (!isPlayingQueueRef.current) {
       const sessionId = sessionIdRef.current;
-      void drainQueueRef.current(sessionId);
-    }
-  }, []);
+      if (!isPlayingQueueRef.current) {
+        void drainQueueRef.current(sessionId);
+      } else {
+        // Start fetching & decoding newly streamed sentences before current clip ends!
+        prefetchAhead(sessionId, 2);
+      }
+    },
+    [prefetchAhead]
+  );
 
   const finishStreamingSpeech = useCallback(() => {
     streamCompletedRef.current = true;

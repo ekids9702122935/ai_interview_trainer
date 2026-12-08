@@ -14,7 +14,8 @@
 - **9 種面試語言可選且支援面試中即時切換**：支援 **English**、**繁體中文**、**简体中文**、**日本語**、**한국어**、**Español**、**Français**、**Deutsch** 與 **中英雙語（Bilingual EN + ZH）**，面試開始前與進行中皆可隨時切換。
 - **真人擬真語音、播報中即時調速與免持通話對答**：
   - **智慧高擬真語音排序＋逐句串流播報**：瀏覽器模式自動將 `Online (Natural)` / `Neural` / `Google` 音色排在最前，並於 AI 生成第 1 句時即時開講、提前預載下一句。
-  - **Gemini 原生神經語音（沿用 Gemini Key）**：切換 TTS 至 **Gemini Neural Voice**（`gemini-2.5-flash-preview-tts`，含 `Kore`、`Puck`、`Aoede` 等音色），直接沿用現有 Gemini API Key 享有近乎真人的自然口吻。
+  - **Gemini 原生神經語音與無縫連貫播報**：切換 TTS 至 **Gemini Neural Voice**（`gemini-2.5-flash-preview-tts`），搭配 PCM 前後靜音裁切、兩段式合句與 `<audio>` 提前預載解碼，大幅消除句與句之間的空白停頓。
+  - **Gemini 多模態自動語種辨識與即時救場引導**：在 STT 選擇 **Gemini Multimodal Auto-Detect**，即使在全英文面試中不小心講出中文、中英混說或表示沒聽懂，也會立即辨識並完整記錄，面試官會以擬真口吻引導，畫面同步彈出「**即時救場引導卡**」（題意白話解釋、當下可用救場句、自然改寫示範與一鍵重試）。
   - **播放中即時調整語速**：面試中可隨時透過工具列 `-` / 語速 / `+` 按鈕在 `0.75x`–`1.50x` 間微調，立即生效不斷音。
   - **免持連續自動對答（Hands-Free Call）＋隨時打斷（Barge-in）**：開啟免持通話並自訂停頓秒數（`1.5s` / `2.5s` / `3.5s`），AI 問完自動開麥收音、講完停頓自動送出；播報途中隨時可點擊 **`Interrupt & Speak`**、`Esc` 或語音自動打斷（建議配戴耳機）。
   - 選配支援 **Cloud TTS / Whisper STT**（相容 OpenAI `/audio/speech` 與 `/audio/transcriptions` 端點）。

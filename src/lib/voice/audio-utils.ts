@@ -77,6 +77,87 @@ export function wrapPcmAsWav(pcmBytes: Uint8Array, mimeType = 'audio/L16;codec=p
   return output;
 }
 
+/**
+ * Strips excess leading/trailing dead silence from raw little-endian PCM buffers
+ * while preserving brief natural speech padding so consonants are never clipped.
+ */
+export function trimPcmSilence(
+  pcmBytes: Uint8Array,
+  mimeType = 'audio/L16;codec=pcm;rate=24000'
+): Uint8Array {
+  const { sampleRate, channels, bitsPerSample } = parsePcmMimeType(mimeType);
+  if (bitsPerSample !== 16) return pcmBytes;
+
+  const blockAlign = channels * 2;
+  const totalFrames = Math.floor(pcmBytes.byteLength / blockAlign);
+  if (totalFrames < 4) return pcmBytes;
+
+  const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength);
+  const amplitudeThreshold = 320;
+
+  let firstSpeechFrame = -1;
+  for (let frame = 0; frame < totalFrames; frame += 1) {
+    let peak = 0;
+    for (let ch = 0; ch < channels; ch += 1) {
+      const sample = Math.abs(view.getInt16((frame * channels + ch) * 2, true));
+      if (sample > peak) peak = sample;
+    }
+    if (peak >= amplitudeThreshold) {
+      firstSpeechFrame = frame;
+      break;
+    }
+  }
+
+  if (firstSpeechFrame === -1) {
+    return pcmBytes;
+  }
+
+  let lastSpeechFrame = firstSpeechFrame;
+  for (let frame = totalFrames - 1; frame >= firstSpeechFrame; frame -= 1) {
+    let peak = 0;
+    for (let ch = 0; ch < channels; ch += 1) {
+      const sample = Math.abs(view.getInt16((frame * channels + ch) * 2, true));
+      if (sample > peak) peak = sample;
+    }
+    if (peak >= amplitudeThreshold) {
+      lastSpeechFrame = frame;
+      break;
+    }
+  }
+
+  const leadingPadFrames = Math.round(sampleRate * 0.035);
+  const trailingPadFrames = Math.round(sampleRate * 0.075);
+  const startFrame = Math.max(0, firstSpeechFrame - leadingPadFrames);
+  const endFrame = Math.min(totalFrames, lastSpeechFrame + 1 + trailingPadFrames);
+
+  return pcmBytes.subarray(startFrame * blockAlign, endFrame * blockAlign);
+}
+
+/**
+ * Groups consecutive speakable sentences into natural paragraph-sized chunks
+ * so neural TTS generates continuous speech with fewer inter-sentence gaps.
+ */
+export function coalesceSpeakableChunks(sentences: string[], maxChars = 340): string[] {
+  const merged: string[] = [];
+  for (const raw of sentences) {
+    const piece = raw.trim();
+    if (!piece) continue;
+
+    if (merged.length === 0) {
+      merged.push(piece);
+      continue;
+    }
+
+    const prev = merged[merged.length - 1];
+    if (prev.length + 1 + piece.length <= maxChars) {
+      merged[merged.length - 1] = `${prev} ${piece}`;
+    } else {
+      merged.push(piece);
+    }
+  }
+  return merged;
+}
+
 export function cleanTextForSpeech(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, ' ')
