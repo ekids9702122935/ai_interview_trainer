@@ -10,7 +10,7 @@ import type { InterviewLanguage, TtsEngine } from '@/lib/types';
 import {
   cleanTextForSpeech,
   coalesceSpeakableChunks,
-  normalizeForContinuousSpeech,
+  splitIntoBalancedSpeechChunks,
   splitIntoSpeakableSentences,
 } from '@/lib/voice/audio-utils';
 
@@ -173,6 +173,7 @@ export function useSpeechSynthesis({
 }: UseSpeechSynthesisOptions) {
   const [isSupported, setIsSupported] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -307,6 +308,7 @@ export function useSpeechSynthesis({
     }
 
     setIsSpeaking(false);
+    setIsSynthesizing(false);
     setSpeakingMessageId(null);
   }, [cleanupAllPreloaded, cleanupCurrentAudioElement]);
 
@@ -443,6 +445,7 @@ export function useSpeechSynthesis({
 
     isPlayingQueueRef.current = false;
     setIsSpeaking(false);
+    setIsSynthesizing(false);
     setSpeakingMessageId(null);
 
     if (anyItemEnqueuedRef.current) {
@@ -570,11 +573,13 @@ export function useSpeechSynthesis({
       const clipPromise = preloadNeuralClip(nextItem, activeEngine, sessionId);
       preloadedAudioRef.current.delete(cacheKey);
 
-      // Immediately preload up to the next 2 queued sentences while this clip fetches/plays.
-      prefetchAhead(sessionId, 2);
+      // Immediately preload up to the next 3 queued chunks in parallel while clip 1 fetches/plays.
+      prefetchAhead(sessionId, 3);
 
       try {
+        setIsSynthesizing(true);
         const clip = await clipPromise;
+        setIsSynthesizing(false);
 
         if (sessionIdRef.current !== sessionId) {
           return;
@@ -619,6 +624,7 @@ export function useSpeechSynthesis({
           await drainQueueRef.current(sessionId);
         }
       } catch (err) {
+        setIsSynthesizing(false);
         if (
           (err as { name?: string })?.name === 'AbortError' ||
           sessionIdRef.current !== sessionId
@@ -694,12 +700,7 @@ export function useSpeechSynthesis({
         const rawSentences = splitIntoSpeakableSentences(rawText);
         chunks = coalesceSpeakableChunks(rawSentences, 260);
       } else {
-        const continuous = normalizeForContinuousSpeech(rawText);
-        if (!continuous) return;
-        chunks =
-          continuous.length <= 650
-            ? [continuous]
-            : coalesceSpeakableChunks(splitIntoSpeakableSentences(continuous), 650);
+        chunks = splitIntoBalancedSpeechChunks(rawText, 135, 220);
       }
 
       if (chunks.length === 0) return;
@@ -715,7 +716,7 @@ export function useSpeechSynthesis({
       }));
 
       if (chunks.length > 1 && engineRef.current !== 'browser') {
-        prefetchAhead(sessionId, 2);
+        prefetchAhead(sessionId, 3);
       }
 
       await drainQueueRef.current(sessionId);
@@ -753,8 +754,8 @@ export function useSpeechSynthesis({
       if (!isPlayingQueueRef.current) {
         void drainQueueRef.current(sessionId);
       } else {
-        // Start fetching & decoding newly streamed sentences before current clip ends!
-        prefetchAhead(sessionId, 2);
+        // Start fetching & decoding newly streamed chunks in parallel before current clip ends!
+        prefetchAhead(sessionId, 3);
       }
     },
     [prefetchAhead]
@@ -777,6 +778,7 @@ export function useSpeechSynthesis({
   return {
     isSupported,
     isSpeaking,
+    isSynthesizing,
     speakingMessageId,
     voices,
     error,

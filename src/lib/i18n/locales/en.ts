@@ -218,6 +218,7 @@ export const enMessages: Messages = {
     finishButton: 'End & Evaluate',
     evaluatingButton: 'Evaluating...',
     statusStreaming: 'Interviewer is formulating a question...',
+    statusSynthesizing: 'Preparing interviewer voice...',
     statusSpeaking: 'Interviewer is speaking (click Interrupt / Mic or speak with headphones)',
     statusListening: 'Listening to your spoken response...',
     statusTranscribing: 'Transcribing audio via cloud STT...',

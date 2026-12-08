@@ -216,6 +216,7 @@ export const jaMessages: Messages = {
     finishButton: '終了して評価を作成',
     evaluatingButton: '評価を作成中...',
     statusStreaming: '面接官が質問を作成しています...',
+    statusSynthesizing: '面接官の音声を準備中...',
     statusSpeaking: '面接官が話し中（割り込み/マイクボタンや Esc でいつでも発言可能）',
     statusListening: '音声を聞き取っています...',
     statusTranscribing: 'クラウドで音声を文字起こし中...',

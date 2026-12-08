@@ -125,8 +125,8 @@ export function trimPcmSilence(
     }
   }
 
-  const leadingPadFrames = Math.round(sampleRate * 0.035);
-  const trailingPadFrames = Math.round(sampleRate * 0.075);
+  const leadingPadFrames = Math.round(sampleRate * 0.025);
+  const trailingPadFrames = Math.round(sampleRate * 0.045);
   const startFrame = Math.max(0, firstSpeechFrame - leadingPadFrames);
   const endFrame = Math.min(totalFrames, lastSpeechFrame + 1 + trailingPadFrames);
 
@@ -179,6 +179,76 @@ export function coalesceSpeakableChunks(sentences: string[], maxChars = 650): st
     }
   }
   return merged;
+}
+
+/**
+ * Estimates spoken duration units: CJK characters carry ~3x spoken syllables
+ * compared to Latin characters.
+ */
+export function measureSpokenUnits(text: string): number {
+  const cjkMatches = text.match(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g);
+  const cjkCount = cjkMatches ? cjkMatches.length : 0;
+  const nonCjkCount = Math.max(0, text.length - cjkCount);
+  return cjkCount * 3 + nonCjkCount;
+}
+
+/**
+ * Splits continuous text into balanced multi-chunk segments for parallel TTS pipelining:
+ * - Chunk 1 is at least `minFirstChunkUnits` (~7-10s of audio) so short greetings never play alone
+ *   followed by a stall while Chunk 2 generates.
+ * - Subsequent chunks target `maxChunkUnits` so parallel fetches complete well before Chunk 1 ends.
+ */
+export function splitIntoBalancedSpeechChunks(
+  rawText: string,
+  minFirstChunkUnits = 135,
+  maxChunkUnits = 220
+): string[] {
+  const continuous = normalizeForContinuousSpeech(rawText);
+  if (!continuous) return [];
+
+  const sentences = splitIntoSpeakableSentences(continuous);
+  if (sentences.length <= 1) {
+    return sentences;
+  }
+
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const sentence of sentences) {
+    if (!current) {
+      current = sentence;
+      continue;
+    }
+
+    const candidate = `${current} ${sentence}`;
+    const targetLimit =
+      chunks.length === 0 ? Math.max(minFirstChunkUnits, maxChunkUnits) : maxChunkUnits;
+
+    if (
+      (chunks.length === 0 && measureSpokenUnits(current) < minFirstChunkUnits) ||
+      measureSpokenUnits(candidate) <= targetLimit
+    ) {
+      current = candidate;
+    } else {
+      chunks.push(current);
+      current = sentence;
+    }
+  }
+
+  if (current) {
+    if (
+      chunks.length > 0 &&
+      measureSpokenUnits(current) < 65 &&
+      measureSpokenUnits(chunks[chunks.length - 1]) + measureSpokenUnits(current) <=
+        maxChunkUnits + 70
+    ) {
+      chunks[chunks.length - 1] = `${chunks[chunks.length - 1]} ${current}`;
+    } else {
+      chunks.push(current);
+    }
+  }
+
+  return chunks;
 }
 
 export function cleanTextForSpeech(text: string): string {

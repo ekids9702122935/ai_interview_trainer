@@ -207,6 +207,7 @@ export interface Messages {
     finishButton: string;
     evaluatingButton: string;
     statusStreaming: string;
+    statusSynthesizing: string;
     statusSpeaking: string;
     statusListening: string;
     statusTranscribing: string;

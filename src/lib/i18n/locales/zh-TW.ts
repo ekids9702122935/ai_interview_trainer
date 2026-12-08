@@ -215,6 +215,7 @@ export const zhTWMessages: Messages = {
     finishButton: '結束並產生報告',
     evaluatingButton: '正在產生評估...',
     statusStreaming: '面試官正在思考並提問...',
+    statusSynthesizing: '正在合成面試官語音...',
     statusSpeaking: '面試官正在語音播報（點擊打斷/麥克風或按 Esc 可隨時發言）',
     statusListening: '正在聆聽你的語音回答...',
     statusTranscribing: '正在雲端辨識語音...',

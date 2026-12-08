@@ -215,6 +215,7 @@ export const zhCNMessages: Messages = {
     finishButton: '结束并生成报告',
     evaluatingButton: '正在生成评估...',
     statusStreaming: '面试官正在思考并提问...',
+    statusSynthesizing: '正在合成面试官语音...',
     statusSpeaking: '面试官正在语音播报（点击打断/麦克风或按 Esc 随时发言）',
     statusListening: '正在聆听你的语音回答...',
     statusTranscribing: '正在云端识别刚才的语音...',

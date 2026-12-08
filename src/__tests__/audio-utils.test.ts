@@ -5,8 +5,10 @@ import {
   coalesceSpeakableChunks,
   extractCompleteSentencesFromBuffer,
   isRawPcmMimeType,
+  measureSpokenUnits,
   normalizeForContinuousSpeech,
   parsePcmMimeType,
+  splitIntoBalancedSpeechChunks,
   splitIntoSpeakableSentences,
   trimPcmSilence,
   wrapPcmAsWav,
@@ -145,9 +147,9 @@ describe('trimPcmSilence & coalesceSpeakableChunks', () => {
     const trimmed = trimPcmSilence(pcm, 'audio/L16;codec=pcm;rate=24000');
     const trimmedFrames = trimmed.byteLength / 2;
 
-    // 200ms speech + 35ms lead + 75ms tail = 310ms (~7440 frames)
+    // 200ms speech + 25ms lead + 45ms tail = 270ms (6480 frames)
     const expectedFrames =
-      14400 - 9600 + Math.round(sampleRate * 0.035) + Math.round(sampleRate * 0.075);
+      14400 - 9600 + Math.round(sampleRate * 0.025) + Math.round(sampleRate * 0.045);
     expect(trimmedFrames).toBe(expectedFrames);
     expect(trimmedFrames).toBeLessThan(totalFrames);
   });
@@ -176,6 +178,19 @@ describe('trimPcmSilence & coalesceSpeakableChunks', () => {
 
     const coalesced = coalesceSpeakableChunks(splitIntoSpeakableSentences(continuous), 650);
     expect(coalesced).toHaveLength(1);
+  });
+
+  it('splits into balanced chunks for parallel TTS pipelining without isolating short greetings', () => {
+    const sample =
+      "Hi Alan, thanks for joining me today—it's great to meet you!\n\nLooking at your background at UCare, you've handled a nice blend of Zephyr RTOS firmware and hands-on PCB design for production. To kick things off, could you walk me through a specific hardware or firmware trade-off you had to make on one of your BLE sensing products to ensure high reliability in mass production?";
+
+    const balanced = splitIntoBalancedSpeechChunks(sample, 135, 220);
+    expect(balanced).toHaveLength(2);
+    // Chunk 1 merges the greeting + next sentence so playback runs ~10s while Chunk 2 preloads
+    expect(balanced[0]).toContain("it's great to meet you!");
+    expect(balanced[0]).toContain('Looking at your background at UCare');
+    expect(measureSpokenUnits(balanced[0])).toBeGreaterThanOrEqual(135);
+    expect(balanced[1]).toContain('To kick things off');
   });
 });
 

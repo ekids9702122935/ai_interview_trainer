@@ -35,7 +35,11 @@ import {
 import type { Messages } from '@/lib/i18n/types';
 import { parseSseBuffer } from '@/lib/llm/sse-parser';
 import { formatDuration } from '@/lib/text-utils';
-import { extractCompleteSentencesFromBuffer } from '@/lib/voice/audio-utils';
+import {
+  extractCompleteSentencesFromBuffer,
+  measureSpokenUnits,
+  normalizeForContinuousSpeech,
+} from '@/lib/voice/audio-utils';
 import { analyzeCandidateInputLanguage } from '@/lib/voice/language-detect';
 import type {
   ChatMessage,
@@ -327,8 +331,8 @@ export function InterviewRoom({
       const msgId = `ai-${Date.now()}`;
       let spokenOffset = 0;
       let streamingVoiceStarted = false;
-      let hasFlushedFirstBrowserChunk = false;
-      let pendingBrowserChunk = '';
+      let hasFlushedFirstChunk = false;
+      let pendingSpeechChunk = '';
 
       try {
         const candidateCount = history.filter((m) => m.role === 'candidate').length;
@@ -381,11 +385,7 @@ export function InterviewRoom({
               accumulatedStreamRef.current = accumulated;
               setStreamingContent(accumulated);
 
-              if (
-                voiceSettings.autoSpeak &&
-                voiceSettings.ttsEngine === 'browser' &&
-                !controller.signal.aborted
-              ) {
+              if (voiceSettings.autoSpeak && !controller.signal.aborted) {
                 if (!streamingVoiceStarted) {
                   streamingVoiceStarted = true;
                   tts.beginStreamingSpeech(msgId);
@@ -396,18 +396,29 @@ export function InterviewRoom({
                 );
                 if (sentences.length > 0) {
                   spokenOffset = nextOffset;
+                  const isBrowserEngine = voiceSettings.ttsEngine === 'browser';
+                  const firstChunkMinUnits = isBrowserEngine ? 110 : 135;
+
                   for (const sentence of sentences) {
-                    if (!hasFlushedFirstBrowserChunk) {
-                      pendingBrowserChunk = pendingBrowserChunk
-                        ? `${pendingBrowserChunk} ${sentence}`
-                        : sentence;
-                      if (pendingBrowserChunk.length >= 120) {
-                        hasFlushedFirstBrowserChunk = true;
-                        tts.enqueueStreamingSentence(pendingBrowserChunk);
-                        pendingBrowserChunk = '';
+                    if (!hasFlushedFirstChunk) {
+                      pendingSpeechChunk = normalizeForContinuousSpeech(
+                        pendingSpeechChunk ? `${pendingSpeechChunk} ${sentence}` : sentence
+                      );
+                      if (measureSpokenUnits(pendingSpeechChunk) >= firstChunkMinUnits) {
+                        hasFlushedFirstChunk = true;
+                        tts.enqueueStreamingSentence(pendingSpeechChunk);
+                        pendingSpeechChunk = '';
                       }
-                    } else {
+                    } else if (isBrowserEngine) {
                       tts.enqueueStreamingSentence(sentence);
+                    } else {
+                      pendingSpeechChunk = normalizeForContinuousSpeech(
+                        pendingSpeechChunk ? `${pendingSpeechChunk} ${sentence}` : sentence
+                      );
+                      if (measureSpokenUnits(pendingSpeechChunk) >= 175) {
+                        tts.enqueueStreamingSentence(pendingSpeechChunk);
+                        pendingSpeechChunk = '';
+                      }
                     }
                   }
                 }
@@ -431,10 +442,9 @@ export function InterviewRoom({
 
           if (voiceSettings.autoSpeak) {
             const remainingTail = accumulated.slice(spokenOffset).trim();
-            const finalMerged = [pendingBrowserChunk, remainingTail]
-              .filter(Boolean)
-              .join(' ')
-              .trim();
+            const finalMerged = normalizeForContinuousSpeech(
+              [pendingSpeechChunk, remainingTail].filter(Boolean).join(' ')
+            );
             if (!streamingVoiceStarted) {
               void tts.speak(finalContent, msgId);
             } else {
@@ -778,13 +788,15 @@ export function InterviewRoom({
 
   const statusLabel = isStreaming
     ? copy.statusStreaming
-    : tts.isSpeaking
-      ? copy.statusSpeaking
-      : stt.isListening
-        ? copy.statusListening
-        : stt.isTranscribing
-          ? copy.statusTranscribing
-          : copy.statusIdle;
+    : tts.isSynthesizing
+      ? copy.statusSynthesizing
+      : tts.isSpeaking
+        ? copy.statusSpeaking
+        : stt.isListening
+          ? copy.statusListening
+          : stt.isTranscribing
+            ? copy.statusTranscribing
+            : copy.statusIdle;
 
   return (
     <div className="mx-auto flex h-[calc(100vh-76px)] max-w-5xl flex-col px-4 py-4 sm:px-6">
